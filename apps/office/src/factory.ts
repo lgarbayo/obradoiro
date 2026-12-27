@@ -106,3 +106,15 @@ export async function send(path: string, body: unknown): Promise<unknown> {
   if (!response.ok) throw new Error(answer.error ?? `The hub said ${response.status}.`);
   return answer;
 }
+
+/** Changes the settings. It shows at once, and goes back to how it was if the hub says no. */
+export async function configure(change: Partial<Settings>): Promise<void> {
+  const { settings } = useFactory.getState();
+  useFactory.setState({ settings: { ...settings, ...change } });
+  try {
+    await send("/api/settings", change);
+  } catch (error) {
+    useFactory.setState({ settings });
+    throw error;
+  }
+}

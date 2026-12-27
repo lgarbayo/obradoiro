@@ -1,6 +1,6 @@
 import type { Office, Report, Verdict } from "@agent-factory/protocol";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { send, useFactory } from "../factory.ts";
+import { configure, send, useFactory } from "../factory.ts";
 import { openFile } from "../view.ts";
 import { minutesLeft } from "./words.ts";
 
@@ -78,7 +78,7 @@ export function WhoReviews() {
   const [complaint, setComplaint] = useState<string>();
   const choose = (choice: typeof review) => {
     setComplaint(undefined);
-    send("/api/settings", { review: choice }).catch(({ message }) => setComplaint(message));
+    configure({ review: choice }).catch(({ message }) => setComplaint(message));
   };
   return (
     <section>

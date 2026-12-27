@@ -48,6 +48,11 @@ test("work can be sent back, and approved the second time", async ({ page }) => 
 });
 
 test("the CEO can check the work instead of you", async ({ page }) => {
+  // The choice has to show before the hub answers.
+  await page.route("/api/settings", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
   const review = page.getByRole("button", { name: REVIEW });
   await expect(review).toBeVisible();
   await page
