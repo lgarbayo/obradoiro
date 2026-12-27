@@ -178,6 +178,12 @@ export function reduce(state: FactoryState, { at, event }: Omit<Envelope, "seq">
 
     case "report.reviewed":
       return review(state, at, event);
+
+    case "report.delivered": {
+      const report = state.reports[event.reportId];
+      if (report?.officeId !== event.officeId || report.delivery !== "queued") return state;
+      return putReport(state, { ...report, delivery: "ceo" });
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Activity } from "@agent-factory/protocol";
 import type { Courier, Hub } from "../hub.ts";
 import { describeCommand, describeTool, hostOf, short } from "./describe.ts";
+import { notesForCeo } from "./notes.ts";
 
 /**
  * T3 Code keeps its threads in a SQLite file. This reads it, and never writes to it: every thread
@@ -14,7 +15,7 @@ import { describeCommand, describeTool, hostOf, short } from "./describe.ts";
  * It is not a public format, so everything here has to survive a table that has changed.
  */
 
-const SOURCE = "t3-code";
+export const T3_CODE = "t3-code";
 const EVERY_MS = 800;
 /** Threads quiet for longer than this are left out. */
 const RECENT_MS = 24 * 60 * 60_000;
@@ -86,7 +87,7 @@ export async function followT3(
   const file = findT3(options.dir);
   if (!file) return undefined;
   const reader = new T3Reader(hub, await open(file), options.now);
-  hub.addCourier(SOURCE, courier(options.send ?? sendWithCli));
+  hub.addCourier(T3_CODE, courier(options.send ?? sendWithCli));
 
   let complained = false;
   const look = () => {
@@ -170,7 +171,7 @@ export class T3Reader {
       office: {
         id: officeId,
         title: short(thread.title || "Untitled", 200),
-        source: SOURCE,
+        source: T3_CODE,
         project: thread.project ? short(thread.project) : undefined,
       },
       ceo: { id: ceoId, provider: nameOf(thread.provider), model: thread.model ?? undefined },
@@ -308,7 +309,7 @@ export class T3Reader {
   }
 
   #closeAllBut(open: Set<string>): void {
-    const ours = Object.values(this.#hub.state.offices).filter(({ source }) => source === SOURCE);
+    const ours = Object.values(this.#hub.state.offices).filter(({ source }) => source === T3_CODE);
     for (const { id } of ours) {
       if (open.has(id)) continue;
       this.#hub.publish({ type: "office.closed", officeId: id });
@@ -372,16 +373,9 @@ function ceoState(run: string | null): "working" | "waiting" | "idle" {
 const courier =
   (send: NonNullable<T3Options["send"]>): Courier =>
   async ({ office, agent, feedback }) => {
-    await send(office.id.slice(PREFIX.length), notesFor(agent.name, feedback));
+    await send(office.id.slice(PREFIX.length), notesForCeo(agent, feedback));
     return "ceo";
   };
-
-export const notesFor = (name: string, feedback: string) =>
-  `I have reviewed the work of the sub-agent "${name}" and it needs changes:
-
-${feedback}
-
-Send these notes to that same sub-agent if it can still take messages. If not, give them to a new one.`;
 
 function sendWithCli(threadId: string, message: string): Promise<void> {
   return new Promise((resolve, reject) => {

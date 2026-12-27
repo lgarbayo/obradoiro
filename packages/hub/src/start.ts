@@ -1,10 +1,15 @@
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
+import { FrontDesk, hookCall } from "./connectors/hooks.ts";
+import { refreshHook } from "./connectors/install.ts";
 import { announceHub, findHub, type Home, keepSaved, loadState, openHome } from "./home.ts";
 import { Hub, type HubOptions } from "./hub.ts";
-import { createServer } from "./server.ts";
+import { createServer, parse, type Route } from "./server.ts";
 
 export const DEFAULT_PORT = 4517;
+/** Offices where nothing has happened for this long are closed. */
+const QUIET_MS = 24 * 60 * 60_000;
+const TIDY_MS = 10 * 60_000;
 
 export interface StartOptions extends Pick<HubOptions, "holdMs" | "graceMs"> {
   port?: number;
@@ -44,7 +49,12 @@ export async function start({
     throw new AlreadyOpenError(linkTo(running.url, home));
 
   const hub = new Hub({ saved: loadState(home), ...options });
-  const server = createServer(hub, { token: home.token, webRoot });
+  hub.closeQuiet(QUIET_MS);
+  const desk = new FrontDesk(hub);
+  const routes: Record<string, Route> = {
+    "/api/hooks": (body, { signal }) => desk.answer(parse(hookCall, body), signal),
+  };
+  const server = createServer(hub, { token: home.token, webRoot, routes });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, resolve);
@@ -52,6 +62,8 @@ export async function start({
 
   const url = `http://${nameOf(host)}:${(server.address() as AddressInfo).port}`;
   const save = keepSaved(hub, home);
+  const tidy = setInterval(() => hub.closeQuiet(QUIET_MS), TIDY_MS);
+  refreshHook(home);
   const retire = announceHub(home, url);
 
   return {
@@ -59,6 +71,7 @@ export async function start({
     url,
     link: linkTo(url, home),
     close: async () => {
+      clearInterval(tidy);
       retire();
       hub.releaseAll();
       save();

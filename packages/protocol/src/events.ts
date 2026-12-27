@@ -125,6 +125,8 @@ export const factoryEvent = z.discriminatedUnion("type", [
     by: z.enum(["you", "ceo", "history"]),
     delivery: delivery.optional(),
   }),
+  /** Notes that were queued have reached the CEO. */
+  z.object({ type: z.literal("report.delivered"), officeId: id, reportId: id }),
 ]);
 
 export type FactoryEvent = z.infer<typeof factoryEvent>;

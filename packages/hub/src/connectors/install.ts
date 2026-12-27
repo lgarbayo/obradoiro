@@ -1,0 +1,226 @@
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import type { Home } from "../home.ts";
+
+/** The tools that can be connected with hooks. */
+export const TOOLS = ["claude", "codex"] as const;
+export type Tool = (typeof TOOLS)[number];
+
+export interface InstallOptions {
+  /** The settings folder of the tool. */
+  dir?: string;
+  /** The version of the tool, if it is known. */
+  version?: string;
+  node?: string;
+}
+
+type Handler = Record<string, unknown>;
+type Groups = { matcher?: string; hooks?: Handler[] }[];
+type Settings = { hooks?: Record<string, Groups> } & Record<string, unknown>;
+
+const SCRIPT = "hook.mjs";
+const BACKUP = ".before-agent-factory";
+/** Longer than the hub ever keeps an agent waiting. */
+const REVIEW_SECONDS = 15 * 60;
+/** For how long a CEO at rest can be woken up. */
+const REST_SECONDS = 4 * 60 * 60;
+/** The first Claude Code with everything this uses. Older ones refuse settings they do not know. */
+const RECENT_CLAUDE = [2, 1, 335];
+
+/**
+ * Adds our hooks to the settings of a tool, and leaves everything else in there as it was. Doing it
+ * again brings them up to date.
+ */
+export function connect(
+  tool: Tool,
+  home: Home,
+  options: InstallOptions = {},
+): { file: string; backup?: string } {
+  const file = settingsFile(tool, options.dir);
+  if (!existsSync(dirname(file))) {
+    throw new Error(`There is no ${dirname(file)}, so it looks like ${tool} is not installed.`);
+  }
+  const script = join(home.dir, SCRIPT);
+  copyFileSync(join(import.meta.dirname, SCRIPT), script);
+
+  const settings = readSettings(file);
+  const clean = without(settings ?? {}, script);
+  const isFirst = clean === settings;
+  if (isFirst) copyFileSync(file, file + BACKUP);
+
+  const node = options.node ?? findNode();
+  const ours =
+    tool === "claude"
+      ? claudeHooks(node, script, options.version ?? versionOf("claude"))
+      : codexHooks(node, script);
+  const hooks: Record<string, Groups> = { ...clean.hooks };
+  for (const [event, groups] of Object.entries(ours)) {
+    hooks[event] = [...(hooks[event] ?? []), ...groups];
+  }
+  writeSettings(file, { ...clean, hooks });
+  return { file, backup: isFirst ? file + BACKUP : undefined };
+}
+
+/** Takes our hooks out again. Returns false if there were none. */
+export function disconnect(
+  tool: Tool,
+  home: Home,
+  { dir }: Pick<InstallOptions, "dir"> = {},
+): { file: string; found: boolean } {
+  const file = settingsFile(tool, dir);
+  const settings = readSettings(file);
+  if (!settings) return { file, found: false };
+  const clean = without(settings, join(home.dir, SCRIPT));
+  if (clean === settings) return { file, found: false };
+  if (Object.keys(clean).length === 0) rmSync(realpathSync(file));
+  else writeSettings(file, clean);
+  return { file, found: true };
+}
+
+/** Keeps the script at the version of this hub, if any tool is using it. */
+export function refreshHook(home: Home): void {
+  const script = join(home.dir, SCRIPT);
+  if (existsSync(script)) copyFileSync(join(import.meta.dirname, SCRIPT), script);
+}
+
+function settingsFile(tool: Tool, dir?: string): string {
+  return tool === "claude"
+    ? join(dir ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "settings.json")
+    : join(dir ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"), "hooks.json");
+}
+
+function claudeHooks(node: string, script: string, version = ""): Record<string, Groups> {
+  const isRecent = isAtLeast(version, RECENT_CLAUDE);
+  const run = (extra: Handler = {}, ...args: string[]): Handler => ({
+    type: "command",
+    command: node,
+    args: [script, "claude-code", ...args],
+    ...extra,
+  });
+  // Everything runs in the background, except what has to hold an agent back.
+  const tell = [{ hooks: [run({ async: true })] }];
+  return {
+    UserPromptSubmit: tell,
+    PreToolUse: tell,
+    PostToolUse: [
+      { matcher: "Agent|Task|AskUserQuestion|ExitPlanMode", hooks: [run({ async: true })] },
+    ],
+    PermissionRequest: tell,
+    SubagentStart: tell,
+    SubagentStop: [
+      { hooks: [run({ timeout: REVIEW_SECONDS, statusMessage: "Handing in the report" })] },
+    ],
+    Stop: [
+      {
+        hooks: [isRecent ? run({ asyncRewake: true, timeout: REST_SECONDS }, "wait") : run()],
+      },
+    ],
+    SessionEnd: [{ hooks: [run()] }],
+    ...(isRecent && { StopFailure: tell, Interrupt: [{ hooks: [run()] }] }),
+  };
+}
+
+function codexHooks(node: string, script: string): Record<string, Groups> {
+  const run = (extra: Handler = {}): Handler => ({
+    type: "command",
+    command: `"${node}" "${script}" codex`,
+    ...extra,
+  });
+  const tell = [{ hooks: [run({ async: true })] }];
+  return {
+    UserPromptSubmit: tell,
+    PreToolUse: tell,
+    PostToolUse: [{ matcher: "spawn_agent|request_user_input", hooks: [run({ async: true })] }],
+    PermissionRequest: tell,
+    SubagentStart: tell,
+    SubagentStop: [
+      { hooks: [run({ timeout: REVIEW_SECONDS, statusMessage: "Handing in the report" })] },
+    ],
+    Stop: [{ hooks: [run()] }],
+    Interrupt: [{ hooks: [run({ timeout: 3 })] }],
+    SessionEnd: [{ hooks: [run({ timeout: 3 })] }],
+  };
+}
+
+/** The settings without our hooks, or the same object if there are none. */
+function without(settings: Settings, script: string): Settings {
+  const isOurs = ({ command, args }: Handler) =>
+    String(command).includes(script) || (Array.isArray(args) && args.includes(script));
+  let found = false;
+  const theirs: Record<string, Groups> = {};
+  for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
+    const left = groups.flatMap((group) => {
+      const hooks = group.hooks?.filter((hook) => !isOurs(hook));
+      if (hooks?.length === group.hooks?.length) return [group];
+      found = true;
+      return hooks?.length ? [{ ...group, hooks }] : [];
+    });
+    if (left.length || !groups.length) theirs[event] = left;
+  }
+  if (!found) return settings;
+  const clean = { ...settings, hooks: theirs };
+  if (!Object.keys(theirs).length) delete (clean as Settings).hooks;
+  return clean;
+}
+
+function readSettings(file: string): Settings | undefined {
+  if (!existsSync(file)) return undefined;
+  const text = readFileSync(file, "utf8");
+  try {
+    const settings = JSON.parse(text.trim() || "{}");
+    if (settings && typeof settings === "object" && !Array.isArray(settings)) return settings;
+  } catch {
+    // Falls through.
+  }
+  throw new Error(`${file} is not valid JSON, so it was left as it is.`);
+}
+
+/** Replaces the file in one step. If it is a link, the file it points to. */
+function writeSettings(file: string, settings: Settings): void {
+  const target = existsSync(file) ? realpathSync(file) : file;
+  const mode = existsSync(target) ? statSync(target).mode : 0o600;
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(draft, `${JSON.stringify(settings, null, 2)}\n`, { mode });
+  renameSync(draft, target);
+}
+
+/** Prefers the node on the path, which stays in place when it is updated. */
+function findNode(): string {
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    const file = join(dir, name);
+    if (dir && existsSync(file) && realpathSync(file) === realpathSync(process.execPath)) {
+      return file;
+    }
+  }
+  return process.execPath;
+}
+
+function versionOf(command: string): string | undefined {
+  try {
+    return execFileSync(command, ["--version"], { encoding: "utf8", timeout: 10_000 });
+  } catch {
+    return undefined;
+  }
+}
+
+function isAtLeast(version: string, wanted: number[]): boolean {
+  const [, ...parts] = /(\d+)\.(\d+)\.(\d+)/.exec(version) ?? [];
+  if (!parts.length) return false;
+  for (const [i, part] of wanted.entries()) {
+    const have = Number(parts[i]);
+    if (have !== part) return have > part;
+  }
+  return true;
+}

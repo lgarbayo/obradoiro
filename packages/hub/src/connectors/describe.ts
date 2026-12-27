@@ -55,12 +55,19 @@ export function describeTool(tool: string, input: Input = {}): Activity {
     case "SendMessage":
     case "send_input":
       return say("delegate", "Talking to a colleague");
+    case "SubagentHandback":
+      return say("think", "Writing the report");
+    case "ToolSearch":
+      return say("think", "Looking for the right tool");
+    case "Skill":
+      return say("read", `Reading up on ${text("skill") ?? "something"}`);
     case "TodoWrite":
     case "TaskCreate":
     case "TaskUpdate":
     case "update_plan":
       return say("think", "Planning");
     default: {
+      if (tool.endsWith("wait_agent")) return say("think", "Waiting for the others");
       // Tools from MCP servers are called mcp__server__tool.
       const [, server, action] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
       return say(

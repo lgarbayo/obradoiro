@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { latestReport } from "@agent-factory/protocol";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { followT3, notesFor, T3Reader } from "../src/connectors/t3-code.ts";
+import { notesForCeo } from "../src/connectors/notes.ts";
+import { followT3, T3Reader } from "../src/connectors/t3-code.ts";
 import { Hub } from "../src/hub.ts";
 
 const T = "orchestration_v2_projection_";
@@ -332,7 +333,10 @@ test("sends your notes to the thread of the CEO", async () => {
   stop?.();
   real.db.close();
   rmSync(dir, { recursive: true });
-  expect(send).toHaveBeenCalledWith(THREAD, notesFor("Fix the bug", "Add a test"));
+  expect(send).toHaveBeenCalledWith(
+    THREAD,
+    notesForCeo({ id: "claude:a1", name: "Fix the bug" }, "Add a test"),
+  );
   expect(report.delivery).toBe("ceo");
 });
 

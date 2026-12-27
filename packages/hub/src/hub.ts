@@ -127,9 +127,21 @@ export class Hub {
     return true;
   }
 
+  /** Closes the offices where nothing has happened for a while. */
+  closeQuiet(ms: number): void {
+    for (const { id, updatedAt } of Object.values(this.#state.offices)) {
+      if (updatedAt < this.#now() - ms) this.publish({ type: "office.closed", officeId: id });
+    }
+  }
+
   /** Registers how notes travel back to orchestrators that run in a given tool. */
   addCourier(source: string, courier: Courier): void {
     this.#couriers.set(source, courier);
+  }
+
+  /** Whether somebody takes notes to the orchestrators of a tool. */
+  reaches(source: string): boolean {
+    return this.#couriers.has(source);
   }
 
   configure(settings: Partial<Settings>): void {

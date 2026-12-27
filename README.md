@@ -41,9 +41,45 @@ To see a company at work without any agents, run `npm start -- --demo`.
 
 ## Connect your agents
 
-| You use     | What to do                                                                      |
-| ----------- | ------------------------------------------------------------------------------- |
-| **T3 Code** | Nothing. If it is on the same machine, every thread that gives out work is there |
+**T3 Code.** Nothing to do. If it runs on the same machine, every thread that is working or has given
+work to sub-agents is an office. Agent Factory reads its database and never writes to it. What you
+say about a report goes to the thread as a message.
+
+**Claude Code and Codex.** Let them in once:
+
+```sh
+npm start -- connect claude
+npm start -- connect codex    # then open Codex, type /hooks and trust them
+```
+
+This adds hooks to your own settings (`~/.claude/settings.json` and `~/.codex/hooks.json`), next to
+whatever you have there, and keeps a copy of the file. They do nothing while the factory is closed,
+and `disconnect` takes them out again.
+
+An agent that finishes while you have the office open waits up to ten minutes for your verdict, so
+your notes reach the very same agent. Later than that they go to the orchestrator: Claude Code wakes
+up to read them, and Codex gets them at the end of its next turn.
+
+**Anything else.** If it can make an HTTP request, it can work here:
+
+```sh
+hub() {
+  curl -s "http://localhost:4517/api/$1" -d "$2" -H "content-type: application/json" \
+    -H "authorization: Bearer $(cat ~/.agent-factory/token)"
+}
+
+hub events '[
+  { "type": "office.opened", "office": { "id": "shop", "title": "New checkout", "source": "my-tool" }, "ceo": { "id": "boss" } },
+  { "type": "ceo.prompted", "officeId": "shop", "text": "Fix the payment form" },
+  { "type": "agent.hired", "officeId": "shop", "agent": { "id": "a1", "name": "Find the bug" } },
+  { "type": "agent.activity", "officeId": "shop", "agentId": "a1", "activity": { "kind": "read", "label": "Reading PaymentForm.tsx" } }
+]'
+
+# Hands in the work. Answers once you have reviewed it: { "verdict": "approved" }
+hub reports '{ "officeId": "shop", "report": { "id": "r1", "agentId": "a1", "summary": "It was a typo." } }'
+```
+
+[`events.ts`](packages/protocol/src/events.ts) has every event there is.
 
 ## Development
 

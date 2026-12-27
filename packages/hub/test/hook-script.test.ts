@@ -1,0 +1,97 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { latestReport } from "@agent-factory/protocol";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { connect } from "../src/connectors/install.ts";
+import { type Home, openHome } from "../src/home.ts";
+import { type Running, start } from "../src/start.ts";
+
+let dir: string;
+let home: Home;
+let factory: Running;
+
+/** Runs the script the way Claude Code does. */
+const step = (event: string, input: object = {}, ...args: string[]) =>
+  new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
+    const child = spawn(process.execPath, [join(home.dir, "hook.mjs"), "claude-code", ...args], {
+      env: { ...process.env, T3CODE_THREAD_ID: undefined },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.stderr.on("data", (chunk) => (err += chunk));
+    child.on("close", (code) => resolve({ code, out, err }));
+    child.stdin.end(
+      JSON.stringify({
+        hook_event_name: event,
+        session_id: "s1",
+        transcript_path: join(dir, "s1.jsonl"),
+        cwd: dir,
+        ...input,
+      }),
+    );
+  });
+const finish = (message: string) =>
+  step("SubagentStop", { agent_id: "a1", agent_type: "Explore", last_assistant_message: message });
+const report = () => latestReport(factory.hub.state, "claude:a1");
+const ceo = () => factory.hub.state.agents["claude:s1:ceo"];
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "script-"));
+  home = openHome(join(dir, "home"));
+  connect("claude", home, { dir, version: "2.1.400" });
+  factory = await start({ port: 0, home, webRoot: dir });
+  mkdirSync(join(dir, "s1", "subagents"), { recursive: true });
+  writeFileSync(
+    join(dir, "s1", "subagents", "agent-a1.meta.json"),
+    '{"description":"Look around"}',
+  );
+  await step("SubagentStart", { agent_id: "a1", agent_type: "Explore" });
+});
+afterEach(async () => {
+  await factory.close();
+  rmSync(dir, { recursive: true });
+});
+
+// Every step starts a process, and this machine may be busy.
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+
+test("an agent that finishes hears what you think, and so does a CEO at rest", async () => {
+  const leave = factory.hub.enter();
+  const waiting = finish("Nothing here.");
+  await vi.waitFor(() => expect(report()?.summary).toBe("Nothing here."), 5000);
+  await factory.hub.review(report()?.id ?? "", {
+    verdict: "changes_requested",
+    feedback: "Look again",
+  });
+  const { code, out } = await waiting;
+  expect(code).toBe(0);
+  expect(JSON.parse(out)).toMatchObject({ decision: "block" });
+  expect(out).toContain("Look again");
+
+  leave();
+  expect(await finish("Found it.")).toEqual({ code: 0, out: "", err: "" });
+  await step("UserPromptSubmit", { prompt: "How is it going?" });
+  const resting = step("Stop", { background_tasks: [] }, "wait");
+  await vi.waitFor(() => expect(ceo()?.status).toBe("idle"), 5000);
+  const { delivery } = await factory.hub.review(report()?.id ?? "", {
+    verdict: "changes_requested",
+    feedback: "Say where",
+  });
+  expect(delivery).toBe("ceo");
+  const woken = await resting;
+  expect(woken.code).toBe(2);
+  expect(woken.err).toContain("Say where");
+});
+
+test("a closed office never gets in the way", async () => {
+  const leave = factory.hub.enter();
+  const waiting = finish("Done.");
+  await vi.waitFor(() => expect(report()).toBeDefined(), 5000);
+  await factory.close();
+  leave();
+  expect(await waiting).toEqual({ code: 0, out: "", err: "" });
+  expect(await finish("Done.")).toEqual({ code: 0, out: "", err: "" });
+});
