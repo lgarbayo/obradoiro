@@ -1,0 +1,16 @@
+{
+  "name": "@agent-factory/hub",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@agent-factory/protocol": "0.0.0",
+    "zod": "4.6.7"
+  }
+}

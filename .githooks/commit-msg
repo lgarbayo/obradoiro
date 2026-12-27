@@ -1,0 +1,12 @@
+#!/bin/sh
+# Commits read `type(vX.Y): description`. The scope is the version being worked on.
+subject=$(head -n 1 "$1")
+case "$subject" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;;
+esac
+if printf '%s' "$subject" | grep -Eq '^(feat|fix|docs|refactor|perf|test|build|ci|chore|style)\(v[0-9]+\.[0-9]+(\.[0-9]+)?\)!?: .+'; then
+  exit 0
+fi
+echo "Commit subject must look like: feat(v0.2): draw the meeting room" >&2
+echo "Got: $subject" >&2
+exit 1
