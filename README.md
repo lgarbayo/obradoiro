@@ -2,6 +2,11 @@
 
 Your coding agents as a company you can watch.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/office-night.png">
+  <img src=".github/media/office-day.png" alt="An office drawn in ink. Three employees are at their desks, one is resting on the sofa and a new one is coming out of the hiring machine. The CEO is in the meeting room with somebody who has finished, and the next one waits outside.">
+</picture>
+
 If you work with an orchestrator that launches other agents, you already run a small company: one
 boss, a few specialists, work going out and coming back. Agent Factory draws it as a live 3D office.
 
@@ -14,7 +19,7 @@ It is meant to work with whatever you use to run agents, not with one tool.
 
 ## Status
 
-Early work, built in small versions:
+Early work, built in small versions. All of these are in:
 
 | Version | What it adds                                                      |
 | ------- | ----------------------------------------------------------------- |
@@ -39,6 +44,29 @@ It prints a link with a key. Open that one: the key lets your browser in, and no
 
 To see a company at work without any agents, run `npm start -- --demo`.
 
+Only this machine can open it. To come in from your phone or another computer, say which address to
+listen on: the one this machine has on your private network, Tailscale for example.
+
+```sh
+npm start -- --host 100.101.102.103
+```
+
+## Review the work
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/media/review-night.png">
+  <img src=".github/media/review-day.png" alt="A meeting seen from close by. The CEO has a hand up, and next to them is the report of the employee, with a box to say what should change and buttons to approve it or ask for changes.">
+</picture>
+
+When somebody finishes, the CEO meets them and puts a hand up: that one is for you. Open it with
+**Review**, or click on anybody to read their file. Then:
+
+- **Approve**, and they get a break.
+- **Ask for changes**, and your notes go back to that agent. It returns to its desk, and comes back
+  with another round.
+
+If you would rather not check everything, click on the CEO and let them approve the work.
+
 ## Connect your agents
 
 **T3 Code.** Nothing to do. If it runs on the same machine, every thread that is working or has given
@@ -56,9 +84,10 @@ This adds hooks to your own settings (`~/.claude/settings.json` and `~/.codex/ho
 whatever you have there, and keeps a copy of the file. They do nothing while the factory is closed,
 and `disconnect` takes them out again.
 
-An agent that finishes while you have the office open waits up to ten minutes for your verdict, so
-your notes reach the very same agent. Later than that they go to the orchestrator: Claude Code wakes
-up to read them, and Codex gets them at the end of its next turn.
+An agent that finishes while the office is on your screen waits up to ten minutes for your verdict, so
+your notes reach the very same agent. If you look away for more than two minutes, it goes on without
+one. Notes that come later go to the orchestrator: Claude Code wakes up to read them, and Codex gets
+them at the end of its next turn.
 
 **Anything else.** If it can make an HTTP request, it can work here:
 
@@ -86,6 +115,7 @@ hub reports '{ "officeId": "shop", "report": { "id": "r1", "agentId": "a1", "sum
 ```sh
 npm run dev     # hub and office with live reload
 npm run check   # lint, types and tests
+npm run e2e     # the whole thing in a browser, once you have run: npx playwright install chromium
 ```
 
 Commits use [Conventional Commits](https://www.conventionalcommits.org) with the version being worked
