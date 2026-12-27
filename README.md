@@ -39,6 +39,12 @@ It prints a link with a key. Open that one: the key lets your browser in, and no
 
 To see a company at work without any agents, run `npm start -- --demo`.
 
+## Connect your agents
+
+| You use     | What to do                                                                      |
+| ----------- | ------------------------------------------------------------------------------- |
+| **T3 Code** | Nothing. If it is on the same machine, every thread that gives out work is there |
+
 ## Development
 
 ```sh

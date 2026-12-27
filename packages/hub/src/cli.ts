@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { followT3 } from "./connectors/t3-code.ts";
 import { playDemo } from "./demo.ts";
 import { openHome } from "./home.ts";
 import { AlreadyOpenError, DEFAULT_PORT, start } from "./start.ts";
@@ -40,10 +41,11 @@ async function main(): Promise<void> {
     host: values.host,
     home: openHome(demoHome),
   });
-  if (values.demo) playDemo(factory.hub);
+  const leave = values.demo ? playDemo(factory.hub) : await followT3(factory.hub);
   console.log(`\n  Agent Factory is open\n\n  ${factory.link}\n\n  Press Ctrl+C to close it.\n`);
 
   const close = async () => {
+    leave?.();
     await factory.close();
     process.exit(0);
   };
