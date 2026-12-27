@@ -19,6 +19,8 @@ interface Factory {
   seq: number;
   state: FactoryState;
   settings: Settings;
+  /** The tools whose orchestrators can get your notes. */
+  couriers: string[];
 }
 
 /** The factory as the hub tells it. */
@@ -27,24 +29,29 @@ export const useFactory = create<Factory>(() => ({
   seq: 0,
   state: emptyFactory(),
   settings: { review: "you" },
+  couriers: [],
 }));
 
 const RETRY_MS = 2500;
 
-/** Follows the hub until the returned function is called. */
+/**
+ * Follows the hub until the returned function is called. It also tells the hub whether this page
+ * is on the screen, because agents only wait for you then.
+ */
 export function follow(): () => void {
   let source: EventSource;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
 
-  const again = () => {
+  const again = (ms = RETRY_MS) => {
     source.close();
     clearTimeout(timer);
-    if (!over) timer = setTimeout(open, RETRY_MS);
+    if (!over) timer = setTimeout(open, ms);
   };
+  const onVisibility = () => again(0);
 
   const open = () => {
-    source = new EventSource("/api/stream");
+    source = new EventSource(document.hidden ? "/api/stream" : "/api/stream?watching");
     source.addEventListener("snapshot", ({ data }) => {
       useFactory.setState({ ...JSON.parse(data), link: "open" });
     });
@@ -66,8 +73,10 @@ export function follow(): () => void {
   };
 
   open();
+  document.addEventListener("visibilitychange", onVisibility);
   return () => {
     over = true;
+    document.removeEventListener("visibilitychange", onVisibility);
     clearTimeout(timer);
     source.close();
   };

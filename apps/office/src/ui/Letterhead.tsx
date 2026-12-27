@@ -1,20 +1,28 @@
-import type { FactoryState, Office } from "@agent-factory/protocol";
+import type { FactoryState, Office, Report } from "@agent-factory/protocol";
 import type { Link } from "../factory.ts";
 import { setTheme, useView, visitOffice } from "../view.ts";
-import { toolOf } from "./words.ts";
+import { count, toolOf } from "./words.ts";
 
 /** Which office this is, and the way to the others. */
 export function Letterhead({
   office,
   state,
   link,
+  waiting,
+  onReview,
 }: {
   office: Office | undefined;
   state: FactoryState;
   link: Link;
+  /** The reports that are waiting for you, in any office. */
+  waiting: Report[];
+  onReview: () => void;
 }) {
   const theme = useView((view) => view.theme);
-  const offices = Object.values(state.offices).sort((a, b) => b.updatedAt - a.updatedAt);
+  const offices = Object.values(state.offices).sort((a, b) => a.openedAt - b.openedAt);
+  const waitingIn = (id: string) => waiting.filter(({ officeId }) => officeId === id).length;
+  const here = office ? waitingIn(office.id) : 0;
+  const call = here ? `Review ${count(here, "report")}` : "Review in another office";
 
   return (
     <header className="letterhead">
@@ -28,6 +36,7 @@ export function Letterhead({
             {offices.map(({ id, title }) => (
               <option key={id} value={id}>
                 {title}
+                {waitingIn(id) > 0 && ` (${waitingIn(id)} to review)`}
               </option>
             ))}
           </select>
@@ -38,6 +47,13 @@ export function Letterhead({
       </div>
       <div className="switches">
         {link === "lost" && <span className="lost">Not connected</span>}
+        {waiting.length > 0 && (
+          <button type="button" className="main" onClick={onReview} aria-label={call}>
+            {/* There is no room for the whole sentence on a phone. */}
+            <span className="wide">{call}</span>
+            <span className="narrow">Review {waiting.length}</span>
+          </button>
+        )}
         <button type="button" onClick={() => setTheme(theme === "day" ? "night" : "day")}>
           {theme === "day" ? "Night" : "Day"}
         </button>

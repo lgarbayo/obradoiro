@@ -1,14 +1,35 @@
-import type { Agent, Office } from "@agent-factory/protocol";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Agent, FactoryState, Office } from "@agent-factory/protocol";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { waitingReports } from "../offices.ts";
 import { openFile } from "../view.ts";
 import { Hood } from "./Hood.tsx";
-import { count, doing, lasted, statusOf } from "./words.ts";
+import { Reports } from "./Report.tsx";
+import { NextReport, Review, WhoReviews } from "./Review.tsx";
+import { count, doing, lasted, statusOf, toolOf } from "./words.ts";
 
-/** Somebody's file: who they are, what they were asked to do and how it is going. */
-export function File({ agent, office }: { agent: Agent; office: Office }) {
+/** Somebody's file: who they are, what they were asked to do, and what came out of it. */
+export function File({
+  agent,
+  office,
+  state,
+}: {
+  agent: Agent;
+  office: Office;
+  state: FactoryState;
+}) {
   const close = useRef<HTMLButtonElement>(null);
   const now = useNow();
   const boss = agent.number === 0;
+  const reports = useMemo(
+    () =>
+      Object.values(state.reports)
+        .filter(({ agentId }) => agentId === agent.id)
+        .sort((a, b) => b.round - a.round),
+    [state.reports, agent.id],
+  );
+  const [latest] = reports;
+  const next = waitingReports(state).find(({ officeId }) => officeId === office.id);
+  const nextAgent = state.agents[next?.agentId ?? ""];
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening another file moves the focus too.
   useEffect(() => close.current?.focus({ preventScroll: true }), [agent.id]);
@@ -34,31 +55,44 @@ export function File({ agent, office }: { agent: Agent; office: Office }) {
         </button>
       </div>
 
-      <dl className="figures">
-        <Fact name="Status">{statusOf(agent)}</Fact>
-        {boss ? (
-          <Fact name="Hired">{count(office.hires, "employee")}</Fact>
-        ) : (
-          <>
-            <Fact name="Time">{lasted((agent.finishedAt ?? now) - agent.hiredAt)}</Fact>
-            <Fact name="Steps">{agent.steps}</Fact>
-          </>
+      <div className="sheet">
+        <dl className="figures">
+          <Fact name="Status">{statusOf(agent)}</Fact>
+          {boss ? (
+            <Fact name="Hired">{count(office.hires, "employee")}</Fact>
+          ) : (
+            <>
+              <Fact name="Time">{lasted((agent.finishedAt ?? now) - agent.hiredAt)}</Fact>
+              <Fact name="Steps">{agent.steps}</Fact>
+            </>
+          )}
+        </dl>
+
+        {agent.status === "working" && <p className="now">{doing(agent)}</p>}
+        {agent.status === "waiting" && (
+          <p className="now urgent">It cannot go on until you answer it in {toolOf(office)}.</p>
         )}
-      </dl>
 
-      {agent.status === "working" && <p className="now">{doing(agent)}</p>}
+        <Reports agent={agent} reports={reports} />
+        {agent.lastPrompt && (
+          <section>
+            <h3>The last thing you said</h3>
+            <p className="words">{agent.lastPrompt.text}</p>
+          </section>
+        )}
+        {boss && <WhoReviews />}
+        {agent.brief && (
+          <section>
+            <h3>Assignment</h3>
+            <p className="words">{agent.brief}</p>
+          </section>
+        )}
+      </div>
 
-      {agent.lastPrompt && (
-        <section>
-          <h3>The last thing you said</h3>
-          <p className="words">{agent.lastPrompt.text}</p>
-        </section>
-      )}
-      {agent.brief && (
-        <section>
-          <h3>Assignment</h3>
-          <p className="words">{agent.brief}</p>
-        </section>
+      {latest?.status === "pending" ? (
+        <Review key={latest.id} report={latest} office={office} now={now} />
+      ) : (
+        <NextReport next={nextAgent && { agentId: nextAgent.id, name: nextAgent.name }} />
       )}
     </aside>
   );

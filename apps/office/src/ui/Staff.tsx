@@ -7,9 +7,14 @@ import { doing, isOver, needsYou } from "./words.ts";
 export function Staff({ staff, openId }: { staff: Agent[]; openId: string | null }) {
   const [ceo, ...employees] = staff;
   if (!ceo) return null;
-  // Whoever is at work goes first, and then the last ones to finish.
+  // Whoever needs you goes first, in the order they came. Then the ones at work, who keep their
+  // place whatever they do, and then the last ones to finish.
+  const group = (agent: Agent) => (needsYou(agent) ? 0 : isOver(agent) ? 2 : 1);
   const order = employees.sort(
-    (a, b) => Number(isOver(a)) - Number(isOver(b)) || b.updatedAt - a.updatedAt,
+    (a, b) =>
+      group(a) - group(b) ||
+      [a.updatedAt - b.updatedAt, a.number - b.number, b.updatedAt - a.updatedAt][group(a)] ||
+      0,
   );
   return (
     <nav className="staff" aria-label="Staff">

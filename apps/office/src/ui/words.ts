@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Office } from "@agent-factory/protocol";
+import type { Agent, AgentStatus, Office, Report } from "@agent-factory/protocol";
 
 const STATUS: Record<AgentStatus, string> = {
   working: "Working",
@@ -33,6 +33,20 @@ const TOOLS: Record<string, string> = {
 };
 
 export const toolOf = ({ source }: Pick<Office, "source">) => TOOLS[source] ?? source;
+
+/** The verdict on a report, and whose it was. */
+export function whatBecameOf({ status, reviewedBy }: Report): string {
+  if (status === "pending") return "Waiting for you";
+  if (status === "superseded") return "A newer report took its place";
+  if (reviewedBy === "history") return "Finished before this office opened";
+  if (reviewedBy === "ceo") return "The CEO approved this";
+  return status === "approved" ? "You approved this" : "You asked for changes";
+}
+
+export function minutesLeft(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  return minutes <= 1 ? "less than a minute" : `${minutes} minutes`;
+}
 
 export function lasted(ms: number): string {
   const minutes = Math.floor(ms / 60_000);

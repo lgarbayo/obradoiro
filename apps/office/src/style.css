@@ -171,6 +171,18 @@ button {
   color: var(--paper);
 }
 
+.switches .main,
+.switches .main:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.narrow {
+  display: none;
+}
+
 .lost {
   padding: 5px 11px;
   background: var(--ink);
@@ -346,8 +358,9 @@ button {
   top: 66px;
   right: 20px;
   bottom: 20px;
+  display: flex;
+  flex-direction: column;
   width: min(420px, calc(100% - 40px));
-  overflow-y: auto;
   border: 2px solid var(--ink);
   background: var(--paper);
   animation: slide-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
@@ -367,6 +380,13 @@ button {
   align-items: start;
   padding: 18px;
   border-bottom: 1.5px solid var(--ink);
+}
+
+/* The part that scrolls. */
+.file .sheet {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .file .number {
@@ -437,6 +457,223 @@ button {
   white-space: pre-wrap;
 }
 
+.file .urgent,
+.complaint {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.aside {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* What agents hand in */
+
+.outcome {
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+.reports blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 12px;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--ink);
+  white-space: pre-wrap;
+}
+
+.reports details {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--ink);
+}
+
+.reports summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.reports summary span {
+  margin-left: 6px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.reports details[open] summary {
+  margin-bottom: 8px;
+}
+
+.prose {
+  overflow-wrap: anywhere;
+}
+
+.prose > * + * {
+  margin-top: 10px;
+}
+
+.prose h4 {
+  margin: 16px 0 0;
+  font-size: 15px;
+}
+
+.prose :is(ul, ol) {
+  margin-bottom: 0;
+  padding-left: 20px;
+}
+
+.prose ul {
+  list-style: square;
+}
+
+.prose a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.prose code {
+  padding: 1px 4px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font:
+    13px / 1.4 ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    monospace;
+}
+
+.prose pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1.5px solid var(--ink);
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1.5px solid var(--ink);
+}
+
+.prose .table {
+  overflow-x: auto;
+}
+
+.prose table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.prose :is(th, td) {
+  padding: 4px 10px;
+  border: 1.5px solid var(--ink);
+  text-align: left;
+}
+
+/* Your verdict */
+
+.review {
+  flex: none;
+  padding: 12px 18px 16px;
+  border-top: 2px solid var(--accent);
+}
+
+.review label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review textarea {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  max-height: 40vh;
+  padding: 6px 9px;
+  field-sizing: content;
+  resize: vertical;
+  border: 1.5px solid var(--ink);
+  background: var(--page);
+  color: inherit;
+  font: inherit;
+}
+
+.review :is(.aside, .complaint) {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+
+.verdicts {
+  display: flex;
+  gap: 8px;
+}
+
+.review button {
+  flex: 1;
+  padding: 7px 14px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  font-weight: 600;
+}
+
+.review button:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.review .main,
+.review .main:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.review button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.next button {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  align-items: center;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.choice input {
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.choice span {
+  grid-column: 2;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 18px;
+}
+
 /* When there is nobody to show */
 
 .notice {
@@ -460,6 +697,14 @@ button {
 @media (max-width: 760px) {
   .letterhead {
     padding: 14px;
+  }
+
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
   }
 
   .where h1,
@@ -496,7 +741,7 @@ button {
     bottom: 0;
     left: 0;
     width: auto;
-    max-height: 62%;
+    max-height: 66%;
     border-width: 2px 0 0;
     animation-name: slide-up;
   }
