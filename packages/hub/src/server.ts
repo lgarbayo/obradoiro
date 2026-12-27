@@ -36,6 +36,15 @@ const reviewBody = z.object({
   feedback: z.string().max(100_000).optional(),
 });
 const settingsBody = z.object({ review: z.enum(["you", "ceo"]).optional() });
+const reportBody = z.object({
+  officeId: z.string(),
+  report: z.object({
+    id: z.string().min(1).max(400),
+    agentId: z.string(),
+    outcome: z.enum(["success", "failure"]).default("success"),
+    summary: z.string().max(200_000),
+  }),
+});
 const eventsBody = z.array(factoryEvent).max(1000);
 
 /**
@@ -49,6 +58,11 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
       const events = parse(eventsBody, Array.isArray(body) ? body : [body]);
       const applied = events.filter((event) => hub.publish(event)).length;
       return { applied, ignored: events.length - applied };
+    },
+    // Answers when you have read the report, or with a null verdict when there is no need to wait.
+    "/api/reports": async (body, { signal }) => {
+      const { officeId, report } = parse(reportBody, body);
+      return (await hub.handIn(officeId, report, { signal })) ?? { verdict: null };
     },
     "/api/reviews": (body) => {
       const { reportId, ...decision } = parse(reviewBody, body);
@@ -174,7 +188,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (!result.success) throw new HttpError(400, z.prettifyError(result.error));
   return result.data;

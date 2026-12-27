@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryEvent } from "@agent-factory/protocol";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { findHub, openHome } from "../src/home.ts";
 import type { Saved } from "../src/hub.ts";
 import { AlreadyOpenError, type Running, start } from "../src/start.ts";
@@ -152,6 +152,28 @@ describe("reviews", () => {
     const good = await post("/api/reviews", { ...empty, feedback: "Shorter" });
     expect(await good.json()).toMatchObject({ status: "changes_requested", feedback: "Shorter" });
     expect((await post("/api/reviews", { reportId: "r", verdict: "approved" })).status).toBe(409);
+  });
+
+  test("can be waited for", async () => {
+    await post("/api/events", events);
+    const report = { id: "r1", agentId: "a", summary: "Done" };
+    // Nobody is looking, so there is nothing to wait for.
+    const alone = await post("/api/reports", { officeId: "o1", report });
+    expect(await alone.json()).toEqual({ verdict: null });
+
+    const leave = factory.hub.enter();
+    const waiting = post("/api/reports", { officeId: "o1", report: { ...report, id: "r2" } });
+    await vi.waitFor(() => expect(factory.hub.state.reports).toHaveProperty("r2"));
+    await post("/api/reviews", {
+      reportId: "r2",
+      verdict: "changes_requested",
+      feedback: "Shorter",
+    });
+    expect(await (await waiting).json()).toEqual({
+      verdict: "changes_requested",
+      feedback: "Shorter",
+    });
+    leave();
   });
 
   test("can be left to the CEO", async () => {
