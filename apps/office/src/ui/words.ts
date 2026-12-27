@@ -15,6 +15,10 @@ export const statusOf = ({ status }: Agent) => STATUS[status];
 /** Stopped until you do something about it. */
 export const needsYou = ({ status }: Agent) => status === "waiting" || status === "reporting";
 
+/** There is nothing left to do for them. */
+export const isOver = ({ status }: Agent) =>
+  status === "done" || status === "failed" || status === "stopped";
+
 /** What somebody is up to, in a few words. */
 export function doing(agent: Agent): string {
   if (agent.status === "working") return agent.activity?.label ?? "Thinking";

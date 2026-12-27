@@ -6,6 +6,10 @@ import { InkPass } from "../ink/InkPass.ts";
 import type { Company } from "../sim/company.ts";
 import { headOf } from "./People.tsx";
 
+/** Seconds without drawing after which people go straight to where they should be. */
+const MISSED = 12;
+/** The longest step people can take at once without cutting corners. */
+const STEP = 0.1;
 /** From this far away there is only room for names. */
 const FAR = 17;
 /** And from here, only for whoever needs you. */
@@ -25,7 +29,12 @@ export function Tick({
   useEffect(() => () => pen.dispose(), [pen]);
   const spot = useMemo(() => new Vector3(), []);
 
-  useFrame((_, delta) => company.tick(Math.min(delta, 0.1)), -1);
+  useFrame((_, delta) => {
+    // Coming back to a window that was hidden, nobody wants to watch what they missed.
+    if (delta > MISSED) return company.settle();
+    for (let left = Math.min(delta, 0.6); left > 0; left -= STEP)
+      company.tick(Math.min(left, STEP));
+  }, -1);
 
   useFrame(({ gl, scene, camera, size, controls }) => {
     // Small drawings need a finer pen.
@@ -34,9 +43,9 @@ export function Tick({
 
     const shown: { tag: HTMLElement; x: number; y: number }[] = [];
     for (const [id, tag] of tags.current ?? []) {
-      const body = company.bodies.get(id);
-      const head = body && headOf(body);
-      if (!head) {
+      const person = company.people.get(id);
+      const head = person && headOf(person);
+      if (!head || person.isHidden) {
         tag.hidden = true;
         continue;
       }
@@ -45,8 +54,12 @@ export function Tick({
       const away = spot.distanceTo(camera.position);
       const far = away > FAR;
       if (tag.classList.contains("far") !== far) tag.classList.toggle("far", far);
+      const speech = person.speech?.text ?? "";
+      const bubble = tag.querySelector(".speech");
+      if (bubble && bubble.textContent !== speech) bubble.textContent = speech;
       spot.project(camera);
-      tag.hidden = spot.z > 1 || (away > VERY_FAR && !tag.dataset.urgent);
+      const isWorthIt = tag.dataset.urgent || speech || away < (tag.dataset.over ? FAR : VERY_FAR);
+      tag.hidden = spot.z > 1 || !isWorthIt;
       if (tag.hidden) continue;
       shown.push({
         tag,

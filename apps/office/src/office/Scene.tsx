@@ -4,13 +4,14 @@ import { PCFShadowMap } from "three";
 import { applyTheme, THEMES, type ThemeName } from "../ink/theme.ts";
 import type { Company } from "../sim/company.ts";
 import { Belt } from "./Belt.tsx";
+import { Board } from "./Board.tsx";
 import { Camera, FIELD_OF_VIEW, type Insets } from "./Camera.tsx";
 import { Clock } from "./Clock.tsx";
 import { Light } from "./Light.tsx";
 import { People } from "./People.tsx";
+import { screensOf } from "./pictures.ts";
 import { Room } from "./Room.tsx";
 import { Screens } from "./Screens.tsx";
-import { screensOf } from "./screens.ts";
 import { Tick } from "./Tick.tsx";
 
 export interface SceneProps {
@@ -42,7 +43,8 @@ export function Scene({ company, theme, personId, insets, tags, onPick }: SceneP
       <Light floor={layout.floor} />
       <Room layout={layout} />
       <Screens screens={screens} />
-      <Belt travelled={() => 0} />
+      <Belt travelled={() => company.belt} />
+      <Board company={company} />
       <Clock />
       <People company={company} onPick={onPick} />
       <Camera company={company} floor={layout.floor} personId={personId} insets={insets} />

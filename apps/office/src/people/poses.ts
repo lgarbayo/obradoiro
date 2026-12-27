@@ -32,6 +32,8 @@ export interface PoseInput {
   stride: number;
   /** Holding a sheet of paper in the right hand. */
   carrying: boolean;
+  /** Head down. */
+  glum: boolean;
 }
 
 const SLOTS = BONES.length * 3;
@@ -330,8 +332,12 @@ export function draw(name: PoseName, input: PoseInput, target: Pose): Pose {
   target.fill(0);
   const sketch = new Sketch(target);
   POSES[name](sketch, input);
-  if (input.carrying && name !== "ask" && name !== "cheer") {
+  if (input.carrying && !["ask", "cheer", "sulk"].includes(name)) {
     sketch.turn("armR", -0.75, 0, 0.12).turn("foreR", -1.25, 0.35).turn("handR", 0.1);
+  }
+  if (input.glum && name !== "sulk") {
+    target[slot.spine] = (target[slot.spine] ?? 0) + 0.16;
+    target[slot.head] = (target[slot.head] ?? 0) + 0.34;
   }
   return target;
 }

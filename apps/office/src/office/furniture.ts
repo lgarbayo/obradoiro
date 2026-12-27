@@ -158,6 +158,9 @@ export function plant(height = 1) {
   return parts.build();
 }
 
+/** Where notes go on the board: the middle of the first row. */
+export const BOARD = { x: -5.95, top: 1.86, z: -6.84, column: 0.68 };
+
 /** The middle of the clock's face. */
 export const CLOCK = { x: 3.25, y: 2.2, z: -6.83 };
 
@@ -243,10 +246,9 @@ export function interior({ ceo, floor }: Layout) {
 
   // The board where the work is pinned.
   parts
-    .box([2.1, 1.35, 0.05], [-5.95, 0.85, north + 0.11])
-    .box([0.012, 1.15, 0.01], [-6.3, 0.92, north + 0.14], "ink")
-    .box([0.012, 1.15, 0.01], [-5.6, 0.92, north + 0.14], "ink")
-    .box([1.9, 0.012, 0.01], [-5.95, 1.98, north + 0.14], "ink");
+    .box([2.1, 1.35, 0.05], [BOARD.x, 0.85, north + 0.13])
+    .box([0.012, 1.2, 0.01], [BOARD.x - BOARD.column / 2, 0.9, north + 0.16], "ink")
+    .box([0.012, 1.2, 0.01], [BOARD.x + BOARD.column / 2, 0.9, north + 0.16], "ink");
 
   // The door people leave through.
   parts
@@ -329,7 +331,7 @@ function hiringLine(parts: Parts): void {
     .box([0.05, 0.36, 1.4], [-9.0, 2.07, z], "ink");
 }
 
-/** Letters on black signs. They are too small to be outlined. */
+/** Small letters, on signs and on the board. They are too small to be outlined. */
 export function signs({ ceo, floor }: Layout) {
   const parts = new Parts();
   const sign = (text: string, size: number, x: number, y: number, z: number) =>
@@ -343,6 +345,10 @@ export function signs({ ceo, floor }: Layout) {
   sign("EXIT", 0.17, floor.x0 + 0.185, 2.325, -2.6);
   sign("HIRING", 0.19, -8.97, 2.155, BELT.z);
   sign("CEO", 0.075, ceo.desk.x + 0.44, DESK + 0.028, ceo.desk.z + 0.55);
+  ["DOING", "REVIEW", "DONE"].forEach((title, column) => {
+    const x = BOARD.x + (column - 1) * BOARD.column - widthOf(title, 0.09) / 2;
+    letter(parts, title, { size: 0.09, at: [x, 2.02, BOARD.z], depth: 0.01 });
+  });
   return parts.build();
 }
 

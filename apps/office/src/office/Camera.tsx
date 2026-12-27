@@ -45,10 +45,10 @@ export function Camera({
   useEffect(() => {
     const view = controls.current;
     if (!view) return;
-    const body = personId ? company.bodies.get(personId) : undefined;
+    const person = personId ? company.people.get(personId) : undefined;
     const middle = { x: 0, z: (floor.z0 + floor.z1) / 2 - 0.2 };
-    const { x, z } = body ?? middle;
-    const [y, distance] = body ? [0.8, CLOSE_UP] : [0.9, far];
+    const { x, z } = person ?? middle;
+    const [y, distance] = person ? [0.8, CLOSE_UP] : [0.9, far];
     const around = Math.sin(POLAR) * distance;
     view.setLookAt(
       x + Math.sin(azimuth) * around,
@@ -62,8 +62,8 @@ export function Camera({
   }, [company, floor, personId, azimuth, far]);
 
   useFrame((_, delta) => {
-    const body = personId ? company.bodies.get(personId) : undefined;
-    if (body && !body.seat) controls.current?.moveTo(body.x, 0.8, body.z, true);
+    const person = personId ? company.people.get(personId) : undefined;
+    if (person && !person.seat) controls.current?.moveTo(person.x, 0.8, person.z, true);
 
     // Keeps the middle of the picture in the middle of what the panels leave free.
     const share = 1 - Math.exp(-9 * Math.min(delta, 0.1));

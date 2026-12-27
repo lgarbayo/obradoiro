@@ -1,16 +1,26 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useSyncExternalStore } from "react";
-import { Vector3 } from "three";
-import { wearing } from "../ink/material.ts";
+import { Mesh, Vector3 } from "three";
+import { plain, wearing } from "../ink/material.ts";
+import { Parts } from "../ink/parts.ts";
 import { sweatshirt } from "../ink/theme.ts";
 import { createFigure } from "../people/figure.ts";
 import { apply, draw, ease, newPose } from "../people/poses.ts";
-import type { Body, Company } from "../sim/company.ts";
+import type { Company } from "../sim/company.ts";
+import type { Person } from "../sim/person.ts";
 
-const heads = new WeakMap<Body, Vector3>();
+/** What people hold in their right hand. */
+const PAPER = new Parts()
+  .box([0.2, 0.28, 0.008], [-0.05, -0.2, 0.05], "paper", [0.5, 0, 0])
+  .box([0.13, 0.012, 0.004], [-0.05, -0.02, 0.07], "ink", [0.5, 0, 0])
+  .box([0.13, 0.012, 0.004], [-0.05, -0.07, 0.044], "ink", [0.5, 0, 0])
+  .build();
+const MUG = new Parts().cylinder(0.042, 0.095, [0, -0.09, 0.055]).build();
+
+const heads = new WeakMap<Person, Vector3>();
 
 /** Where somebody's head is, whatever their pose. */
-export const headOf = (body: Body): Vector3 | undefined => heads.get(body);
+export const headOf = (person: Person): Vector3 | undefined => heads.get(person);
 
 export function People({
   company,
@@ -20,39 +30,49 @@ export function People({
   onPick: (agentId: string) => void;
 }) {
   useSyncExternalStore(company.subscribe, () => company.version);
-  return [...company.bodies.values()].map((body) => (
-    <Person key={body.id} body={body} company={company} onPick={onPick} />
+  return [...company.people.values()].map((person) => (
+    <Somebody key={person.id} person={person} company={company} onPick={onPick} />
   ));
 }
 
-function Person({
-  body,
+function Somebody({
+  person,
   company,
   onPick,
 }: {
-  body: Body;
+  person: Person;
   company: Company;
   onPick: (agentId: string) => void;
 }) {
-  const boss = body.number === 0;
+  const boss = person.number === 0;
   const { mesh, bones } = useMemo(
     () =>
-      createFigure(boss ? "ceo" : "employee", wearing(boss ? "#ffffff" : sweatshirt(body.number))),
-    [boss, body.number],
+      createFigure(
+        boss ? "ceo" : "employee",
+        wearing(boss ? "#ffffff" : sweatshirt(person.number)),
+      ),
+    [boss, person.number],
   );
   const poses = useMemo(() => ({ now: newPose(), next: newPose(), started: false }), []);
+  const { sheet, mug } = useMemo(() => {
+    const sheet = new Mesh(PAPER, plain);
+    const mug = new Mesh(MUG, plain);
+    bones.handR.add(sheet, mug);
+    return { sheet, mug };
+  }, [bones]);
 
   useFrame((_, delta) => {
     const { time } = company;
     // Everybody has their own rhythm.
-    const shift = body.number * 1.37;
+    const shift = person.number * 1.37;
     draw(
-      body.pose,
+      person.pose,
       {
         time: time + shift,
-        since: time - body.since,
-        stride: body.stride,
-        carrying: body.carrying,
+        since: time - person.since,
+        stride: person.stride,
+        carrying: person.carrying,
+        glum: person.glum,
       },
       poses.next,
     );
@@ -60,9 +80,12 @@ function Person({
     else poses.now.set(poses.next);
     poses.started = true;
     apply(poses.now, bones);
-    mesh.position.set(body.x, body.y, body.z);
-    mesh.rotation.y = body.yaw;
-    heads.set(body, bones.head.getWorldPosition(heads.get(body) ?? new Vector3()));
+    mesh.visible = !person.isHidden;
+    sheet.visible = person.carrying;
+    mug.visible = person.pose === "sip";
+    mesh.position.set(person.x, person.y, person.z);
+    mesh.rotation.y = person.yaw;
+    heads.set(person, bones.head.getWorldPosition(heads.get(person) ?? new Vector3()));
   });
 
   return (
@@ -70,7 +93,7 @@ function Person({
       object={mesh}
       onClick={(event: { stopPropagation: () => void }) => {
         event.stopPropagation();
-        onPick(body.id);
+        onPick(person.id);
       }}
     />
   );

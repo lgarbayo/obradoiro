@@ -282,6 +282,30 @@ button {
   line-height: 16px;
 }
 
+.tag .speech {
+  display: block;
+  overflow: hidden;
+  font-style: normal;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag .speech:empty {
+  display: none;
+}
+
+/* While somebody talks, that is all there is to read. */
+.tag .speech:not(:empty) ~ * {
+  display: none;
+}
+
+.tag .paper:has(.speech:not(:empty)) {
+  max-width: 230px;
+  border-radius: 9px 9px 9px 0;
+  transform: translateX(0);
+}
+
 .tag.far .paper {
   max-width: 132px;
   font-size: 11px;

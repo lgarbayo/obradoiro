@@ -15,7 +15,17 @@ import { inkUniforms } from "../ink/theme.ts";
 import { EAST } from "../sim/layout.ts";
 
 /** What a screen can show. The order is the one the shader knows them by. */
-const PICTURES = ["off", "write", "read", "run", "web", "think", "help", "report"] as const;
+const PICTURES = [
+  "off",
+  "write",
+  "read",
+  "run",
+  "web",
+  "think",
+  "help",
+  "report",
+  "blank",
+] as const;
 export type Picture = (typeof PICTURES)[number];
 
 export interface Screen {
@@ -117,7 +127,7 @@ const material = new ShaderMaterial({
         float blink = step(0.35, fract(uTime * 0.9));
         color = mix(paper, accent, blink);
         color = mix(color, mix(accent, paper, blink), mark);
-      } else {
+      } else if (vPicture == 7) {
         float title = inside(p, vec2(0.07, 0.8), vec2(0.6, 0.88));
         float words = p.x < 0.55 && p.y < 0.7 ? text(vec2(p.x / 0.55, p.y / 0.7), 6.0, 1e5, 2.0) : 0.0;
         float bars = 0.0;

@@ -1,7 +1,7 @@
 import type { Agent } from "@agent-factory/protocol";
 import { openFile } from "../view.ts";
 import { Hood } from "./Hood.tsx";
-import { doing, needsYou } from "./words.ts";
+import { doing, isOver, needsYou } from "./words.ts";
 
 /** Everybody in the company. The way in for whoever does not use the 3D office. */
 export function Staff({ staff, openId }: { staff: Agent[]; openId: string | null }) {
@@ -33,5 +33,3 @@ export function Staff({ staff, openId }: { staff: Agent[]; openId: string | null
     </nav>
   );
 }
-
-const isOver = ({ status }: Agent) => ["done", "failed", "stopped"].includes(status);
