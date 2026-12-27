@@ -1,5 +1,10 @@
 #!/usr/bin/env node
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { playDemo } from "./demo.ts";
+import { openHome } from "./home.ts";
 import { AlreadyOpenError, DEFAULT_PORT, start } from "./start.ts";
 
 const HELP = `
@@ -9,6 +14,7 @@ Usage
   agent-factory [options]     Open the factory and leave it running
 
 Options
+  --demo             Watch a made-up company at work. Your own office is left alone
   --port <number>    Port to listen on (default ${DEFAULT_PORT})
   --host <address>   Address to listen on (default 127.0.0.1, only this machine)
   --help             Show this help
@@ -17,6 +23,7 @@ Options
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
+      demo: { type: "boolean" },
       port: { type: "string" },
       host: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -24,10 +31,16 @@ async function main(): Promise<void> {
   });
   if (values.help) return console.log(HELP);
 
+  // The demo gets a home of its own, which is gone when it closes.
+  const demoHome = values.demo ? mkdtempSync(join(tmpdir(), "agent-factory-demo-")) : undefined;
+  if (demoHome) process.once("exit", () => rmSync(demoHome, { recursive: true, force: true }));
+
   const factory = await start({
     port: values.port === undefined ? undefined : Number(values.port),
     host: values.host,
+    home: openHome(demoHome),
   });
+  if (values.demo) playDemo(factory.hub);
   console.log(`\n  Agent Factory is open\n\n  ${factory.link}\n\n  Press Ctrl+C to close it.\n`);
 
   const close = async () => {

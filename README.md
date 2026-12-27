@@ -37,6 +37,8 @@ npm start
 
 It prints a link with a key. Open that one: the key lets your browser in, and nobody else.
 
+To see a company at work without any agents, run `npm start -- --demo`.
+
 ## Development
 
 ```sh
