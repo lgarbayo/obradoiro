@@ -1,5 +1,5 @@
 import type { CameraControls } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { type RefObject, useEffect, useMemo } from "react";
 import { MathUtils, Vector3 } from "three";
 import { InkPass } from "../ink/InkPass.ts";
@@ -16,6 +16,45 @@ const FAR = 17;
 const VERY_FAR = 50;
 /** From the neck to a bit over the tip of the hood. */
 const HOOD = 0.5;
+/** Pictures per second while everybody is at their desk. As in a film. */
+const CALM = 24;
+
+/**
+ * Decides when to draw. The office is made to be left open all day, so it only goes as fast as the
+ * screen allows while there is something moving.
+ */
+export function Pace({ company }: { company: Company }) {
+  const advance = useThree((three) => three.advance);
+  const controls = useThree((three) => three.controls) as CameraControls | null;
+
+  useEffect(() => {
+    let last = 0;
+    let isTravelling = false;
+    const onWake = () => {
+      isTravelling = true;
+    };
+    const onSleep = () => {
+      isTravelling = false;
+    };
+    controls?.addEventListener("wake", onWake);
+    controls?.addEventListener("sleep", onSleep);
+    let request = requestAnimationFrame(function next(now) {
+      request = requestAnimationFrame(next);
+      // Screens do not refresh at multiples of our pace, hence the margin.
+      const isEarly = now - last < 1000 / CALM - 4;
+      if (isEarly && !isTravelling && !company.isLively) return;
+      last = now;
+      advance(now / 1000);
+    });
+    return () => {
+      cancelAnimationFrame(request);
+      controls?.removeEventListener("wake", onWake);
+      controls?.removeEventListener("sleep", onSleep);
+    };
+  }, [company, advance, controls]);
+
+  return null;
+}
 
 /** Moves the company forward, draws it, and keeps the name tags above everybody's head. */
 export function Tick({

@@ -349,6 +349,19 @@ describe("leaving", () => {
   });
 });
 
+test("is lively while somebody is on the move, and not once they are all in place", () => {
+  const world = new World(opened, hired("a"));
+  world.happens(does("a", "write")).passes(2);
+  expect(world.company.isLively).toBe(false);
+  world.happens(hired("b")).passes(3, () => {
+    expect(world.company.isLively, world.map).toBe(true);
+    return false;
+  });
+  world.passes(30);
+  expect(world.isAtDesk("b")).toBe(true);
+  expect(world.company.isLively).toBe(false);
+});
+
 test("nobody walks through the furniture", () => {
   const crew = ["a", "b", "c", "d", "e", "f"];
   const world = new World(opened);

@@ -13,7 +13,7 @@ import { People } from "./People.tsx";
 import { screensOf } from "./pictures.ts";
 import { Room } from "./Room.tsx";
 import { Screens } from "./Screens.tsx";
-import { Tick } from "./Tick.tsx";
+import { Pace, Tick } from "./Tick.tsx";
 
 export interface SceneProps {
   company: Company;
@@ -34,6 +34,7 @@ export function Scene({ company, theme, personId, insets, tags, onPick }: SceneP
   return (
     <Canvas
       flat
+      frameloop="never"
       dpr={[1, 2]}
       shadows={{ type: PCFShadowMap }}
       gl={{ antialias: false, powerPreference: "high-performance" }}
@@ -50,6 +51,7 @@ export function Scene({ company, theme, personId, insets, tags, onPick }: SceneP
       <People company={company} onPick={onPick} />
       <Camera company={company} floor={layout.floor} personId={personId} insets={insets} />
       <Tick company={company} tags={tags} />
+      <Pace company={company} />
     </Canvas>
   );
 }

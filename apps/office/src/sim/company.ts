@@ -20,6 +20,18 @@ const BELT_GAP = 1.1;
 const FORMALITIES = 2;
 /** After this long on the sofa, people go home. */
 const BREAK_MS = 10 * 60_000;
+/** Poses in which people hardly move. */
+const STILL = new Set<PoseName>([
+  "ask",
+  "listen",
+  "lounge",
+  "phone",
+  "read",
+  "sip",
+  "sit",
+  "think",
+  "type",
+]);
 
 type Wish = "work" | "report" | "rest" | "leave";
 
@@ -107,6 +119,14 @@ export class Company implements Stage {
   staff(): Agent[] {
     const office = this.#state.offices[this.officeId];
     return office ? staffOf(this.#state, office) : [];
+  }
+
+  /** Whether somebody is on the move, or was a moment ago. */
+  get isLively(): boolean {
+    for (const { pose, since } of this.people.values()) {
+      if (!STILL.has(pose) || this.time - since < 1) return true;
+    }
+    return false;
   }
 
   /** What is going on in the meeting room. */
