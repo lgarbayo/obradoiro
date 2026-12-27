@@ -3,6 +3,8 @@ import type { Activity, Delivery, Envelope, FactoryEvent, Verdict } from "./even
 /**
  * The factory at one moment. The hub and the office run the same reducer over the same events, so
  * the office only needs a snapshot and then the events that follow it.
+ *
+ * Nothing here loads the schemas, so the browser can import it on its own.
  */
 
 /**

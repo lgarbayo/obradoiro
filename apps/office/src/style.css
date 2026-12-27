@@ -1,0 +1,492 @@
+/* Ink on paper, like the office itself. Purple is only for what needs you. */
+:root {
+  --paper: #fff;
+  --ink: #0d0c12;
+  --accent: #8757ef;
+  --on-accent: #fff;
+  --quiet: #63606b;
+  --page: #fff;
+  --pixel: "Departure Mono", ui-monospace, monospace;
+  --text: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme="night"] {
+  --paper: #1b1924;
+  --ink: #f6f3ec;
+  --accent: #a585ff;
+  --on-accent: #121018;
+  --quiet: #a6a1b3;
+  --page: #121018;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root,
+main {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px / 1.5 var(--text);
+}
+
+main {
+  position: relative;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: hidden means hidden, whatever else is set. */
+  display: none !important;
+}
+
+/* Which office this is */
+
+.letterhead {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px;
+  pointer-events: none;
+}
+
+.letterhead > * {
+  pointer-events: auto;
+}
+
+/* On the wide view this is paper on paper. From up close it keeps the words readable. */
+.where,
+.staff ul {
+  background: var(--page);
+}
+
+.where {
+  min-width: 0;
+  max-width: 460px;
+  margin: -6px -8px;
+  padding: 6px 8px;
+}
+
+.where h1,
+.where select {
+  font: 22px / 26px var(--pixel);
+  letter-spacing: -0.5px;
+}
+
+.where h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.where select {
+  max-width: 100%;
+  margin-left: -4px;
+  border: 0;
+  background: transparent;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.where option {
+  background: var(--paper);
+  font: 15px var(--text);
+}
+
+.where p {
+  margin-top: 4px;
+  color: var(--quiet);
+}
+
+.switches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.switches button,
+.close {
+  padding: 4px 11px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.switches button:hover,
+.close:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.lost {
+  padding: 5px 11px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Everybody in the company */
+
+.staff {
+  position: absolute;
+  top: 98px;
+  left: 12px;
+  width: 252px;
+  max-height: calc(100% - 118px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.staff button {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1.5px solid transparent;
+  background: none;
+  text-align: left;
+}
+
+.staff button:hover {
+  border-color: var(--ink);
+  background: var(--paper);
+}
+
+.staff button[aria-current] {
+  border-color: var(--ink);
+  background: var(--paper);
+}
+
+.staff .hood {
+  grid-row: span 2;
+}
+
+.staff .name,
+.staff .doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staff .name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.staff .doing {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+.staff .over {
+  opacity: 0.55;
+}
+
+.staff .over:is(:hover, [aria-current], :focus-visible) {
+  opacity: 1;
+}
+
+[data-urgent] .doing {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Name tags over the office */
+
+.tags {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.tag .paper {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: max-content;
+  max-width: 158px;
+  padding: 1px 7px 2px;
+  transform: translateX(-50%);
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tag.far .paper {
+  max-width: 132px;
+  font-size: 11px;
+}
+
+.tag.far:not([data-urgent]) span {
+  display: none;
+}
+
+.tag b,
+.tag span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag span {
+  color: var(--quiet);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.tag[data-urgent] .paper {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.tag[data-urgent] span {
+  color: inherit;
+}
+
+/* Somebody's file */
+
+.file {
+  position: absolute;
+  top: 66px;
+  right: 20px;
+  bottom: 20px;
+  width: min(420px, calc(100% - 40px));
+  overflow-y: auto;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  animation: slide-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+
+.file .head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 18px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.file .number {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.file h2 {
+  font-size: 19px;
+  line-height: 24px;
+  text-wrap: balance;
+}
+
+.file .facts {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.figures {
+  display: flex;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.figures > div {
+  flex: 1;
+  padding: 10px 18px;
+}
+
+.figures > div + div {
+  border-left: 1.5px solid var(--ink);
+}
+
+.figures dt {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.figures dd {
+  font-weight: 600;
+}
+
+.file .now {
+  padding: 10px 18px;
+  overflow-wrap: anywhere;
+  border-bottom: 1.5px solid var(--ink);
+  font-weight: 600;
+}
+
+.file section {
+  padding: 16px 18px;
+}
+
+.file section + section {
+  border-top: 1.5px solid var(--ink);
+}
+
+.file h3 {
+  margin-bottom: 4px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.words {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* When there is nobody to show */
+
+.notice {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  width: min(420px, calc(100% - 40px));
+  padding: 20px 24px 22px;
+  transform: translateX(-50%);
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  text-align: center;
+}
+
+.notice h2 {
+  margin-bottom: 6px;
+  font: 22px / 28px var(--pixel);
+  letter-spacing: -0.5px;
+}
+
+@media (max-width: 760px) {
+  .letterhead {
+    padding: 14px;
+  }
+
+  .where h1,
+  .where select {
+    font-size: 16.5px;
+    line-height: 20px;
+  }
+
+  .staff {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: none;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    overflow: auto hidden;
+    border-top: 1.5px solid var(--ink);
+    background: var(--paper);
+  }
+
+  .staff ul {
+    display: flex;
+    gap: 4px;
+  }
+
+  .staff li {
+    flex: 0 0 172px;
+  }
+
+  .file {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 62%;
+    border-width: 2px 0 0;
+    animation-name: slide-up;
+  }
+
+  @keyframes slide-up {
+    from {
+      transform: translateY(28px);
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file {
+    animation: none;
+  }
+}

@@ -204,6 +204,17 @@ function explain(error: unknown): [status: number, message: string] {
   return [500, "Something broke in the hub. Its terminal has the details."];
 }
 
+/** Reports are written by agents, who read all sorts of pages. Nothing in them may run or call out. */
+const POLICY = [
+  "default-src 'self'",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -227,6 +238,7 @@ function sendFile(response: ServerResponse, root: string, path: string): void {
   response.writeHead(200, {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     "cache-control": forever ? "public, max-age=31536000, immutable" : "no-cache",
+    "content-security-policy": POLICY,
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
   });

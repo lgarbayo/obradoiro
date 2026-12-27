@@ -25,12 +25,22 @@ Early work, built in small versions:
 | v0.4    | Connectors for T3 Code, Claude Code, Codex, and an open HTTP API  |
 | v0.5    | The review loop: approve or request changes from the meeting room |
 
-## Development
+## Try it
 
 Requires Node 22.18 or newer.
 
 ```sh
 npm install
+npm run build
+npm start
+```
+
+It prints a link with a key. Open that one: the key lets your browser in, and nobody else.
+
+## Development
+
+```sh
+npm run dev     # hub and office with live reload
 npm run check   # lint, types and tests
 ```
 

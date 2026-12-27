@@ -1,0 +1,99 @@
+import type { Envelope } from "@agent-factory/protocol";
+import { emptyFactory, type FactoryState, reduce } from "@agent-factory/protocol/state";
+import { create } from "zustand";
+
+/**
+ * - `opening`: waiting for the first answer of the hub.
+ * - `open`: up to date.
+ * - `lost`: the hub does not answer. Whatever is on the screen may be old.
+ * - `locked`: this browser has not been let in.
+ */
+export type Link = "opening" | "open" | "lost" | "locked";
+
+export interface Settings {
+  review: "you" | "ceo";
+}
+
+interface Factory {
+  link: Link;
+  seq: number;
+  state: FactoryState;
+  settings: Settings;
+}
+
+/** The factory as the hub tells it. */
+export const useFactory = create<Factory>(() => ({
+  link: "opening",
+  seq: 0,
+  state: emptyFactory(),
+  settings: { review: "you" },
+}));
+
+const RETRY_MS = 2500;
+
+/** Follows the hub until the returned function is called. */
+export function follow(): () => void {
+  let source: EventSource;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+
+  const again = () => {
+    source.close();
+    clearTimeout(timer);
+    if (!over) timer = setTimeout(open, RETRY_MS);
+  };
+
+  const open = () => {
+    source = new EventSource("/api/stream");
+    source.addEventListener("snapshot", ({ data }) => {
+      useFactory.setState({ ...JSON.parse(data), link: "open" });
+    });
+    source.addEventListener("change", ({ data }) => {
+      const envelope: Envelope = JSON.parse(data);
+      const { seq, state } = useFactory.getState();
+      // Something got lost on the way. A new snapshot puts everything right.
+      if (envelope.seq !== seq + 1) return again();
+      useFactory.setState({ seq: envelope.seq, state: reduce(state, envelope) });
+    });
+    source.addEventListener("settings", ({ data }) => {
+      useFactory.setState({ settings: JSON.parse(data) });
+    });
+    source.onerror = async () => {
+      again();
+      const link = (await isLocked()) ? "locked" : "lost";
+      if (!over) useFactory.setState({ link });
+    };
+  };
+
+  open();
+  return () => {
+    over = true;
+    clearTimeout(timer);
+    source.close();
+  };
+}
+
+async function isLocked(): Promise<boolean> {
+  try {
+    return (await fetch("/api/state")).status === 401;
+  } catch {
+    return false;
+  }
+}
+
+/** Sends something to the hub. Throws with a message that can be shown. */
+export async function send(path: string, body: unknown): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("The hub does not answer. Is it still running?");
+  }
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(answer.error ?? `The hub said ${response.status}.`);
+  return answer;
+}
