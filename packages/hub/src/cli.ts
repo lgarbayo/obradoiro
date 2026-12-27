@@ -22,7 +22,8 @@ T3 Code needs no connecting.
 Options
   --demo             Watch a made-up company at work. Your own office is left alone
   --port <number>    Port to listen on (default ${DEFAULT_PORT})
-  --host <address>   Address to listen on (default 127.0.0.1, only this machine)
+  --host <address>   Address to listen on (default 127.0.0.1, only this machine).
+                     To open it from other devices, the one it has on your private network
   --help             Show this help
 `;
 
@@ -50,7 +51,19 @@ async function main(): Promise<void> {
     home: openHome(demoHome),
   });
   const leave = values.demo ? playDemo(factory.hub) : await followT3(factory.hub);
-  console.log(`\n  Agent Factory is open\n\n  ${factory.link}\n\n  Press Ctrl+C to close it.\n`);
+  console.log(`\n  Agent Factory is open\n\n  ${factory.link}\n`);
+  if (factory.links.length) {
+    console.log(["From your other devices:", ...factory.links, ""].map((x) => `  ${x}`).join("\n"));
+  }
+  if (factory.isExposed) {
+    console.log(
+      "  Careful: this machine is on the internet, and now the office is too. To open it",
+    );
+    console.log(
+      "  only for your own devices, use --host with an address of your private network.\n",
+    );
+  }
+  console.log("  Whoever has a link can come in. Press Ctrl+C to close.\n");
 
   const close = async () => {
     leave?.();

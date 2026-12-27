@@ -4,6 +4,7 @@ import { FrontDesk, hookCall } from "./connectors/hooks.ts";
 import { refreshHook } from "./connectors/install.ts";
 import { announceHub, findHub, type Home, keepSaved, loadState, openHome } from "./home.ts";
 import { Hub, type HubOptions } from "./hub.ts";
+import { addressesOf, isEverywhere, isPublic } from "./network.ts";
 import { createServer, parse, type Route } from "./server.ts";
 
 export const DEFAULT_PORT = 4517;
@@ -25,6 +26,10 @@ export interface Running {
   url: string;
   /** Address that lets a browser in. */
   link: string;
+  /** The same for your other devices, when it listens on more than one address. */
+  links: string[];
+  /** Whether the whole internet can get to the door. */
+  isExposed: boolean;
   close: () => Promise<void>;
 }
 
@@ -60,7 +65,9 @@ export async function start({
     server.listen(port, host, resolve);
   });
 
-  const url = `http://${nameOf(host)}:${(server.address() as AddressInfo).port}`;
+  const at = (address: string) => `http://${address}:${(server.address() as AddressInfo).port}`;
+  const url = at(nameOf(host));
+  const addresses = addressesOf(host);
   const save = keepSaved(hub, home);
   const tidy = setInterval(() => hub.closeQuiet(QUIET_MS), TIDY_MS);
   refreshHook(home);
@@ -70,6 +77,10 @@ export async function start({
     hub,
     url,
     link: linkTo(url, home),
+    links: isEverywhere(host)
+      ? addresses.filter((each) => !isPublic(each)).map((each) => linkTo(at(each), home))
+      : [],
+    isExposed: addresses.some(isPublic),
     close: async () => {
       clearInterval(tidy);
       retire();
@@ -84,7 +95,7 @@ export async function start({
 const linkTo = (url: string, home: Home) => `${url}/?token=${home.token}`;
 
 function nameOf(host: string): string {
-  if (host === "127.0.0.1" || host === "0.0.0.0" || host === "::") return "localhost";
+  if (host === "127.0.0.1" || isEverywhere(host)) return "localhost";
   return host.includes(":") ? `[${host}]` : host;
 }
 
