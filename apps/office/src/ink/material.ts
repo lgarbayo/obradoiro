@@ -40,9 +40,8 @@ const fragmentShader = /* glsl */ `
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 
-uniform vec3 uTones[5];
+uniform vec3 uTones[4];
 uniform vec3 uOwn;
-uniform float uHatch;
 uniform float uScale;
 uniform float uGlow;
 varying vec3 vNormal;
@@ -74,7 +73,7 @@ void main() {
   } else {
     float colourful = tone == OWN || tone == 2 ? 1.0 : 0.0;
     color = mix(color, color * 0.72, shade * colourful);
-    color = mix(color, ink, shade * stroke * uHatch);
+    color = mix(color, ink, shade * stroke * 0.42);
   }
   gl_FragColor = vec4(color, 1.0);
 }

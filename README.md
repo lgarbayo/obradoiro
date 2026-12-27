@@ -2,10 +2,7 @@
 
 Your coding agents as a company you can watch.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/media/office-night.png">
-  <img src=".github/media/office-day.png" alt="An office drawn in ink. Three employees are at their desks, one is resting on the sofa and a new one is coming out of the hiring machine. The CEO is in the meeting room with somebody who has finished, and the next one waits outside.">
-</picture>
+![An office drawn in ink. Three employees are at their desks, one is resting on the sofa and a new one is coming out of the hiring machine. The CEO is in the meeting room with somebody who has finished, and the next one waits outside.](.github/media/office.png)
 
 If you work with an orchestrator that launches other agents, you already run a small company: one
 boss, a few specialists, work going out and coming back. Agent Factory draws it as a live 3D office.
@@ -53,10 +50,7 @@ npm start -- --host 100.101.102.103
 
 ## Review the work
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/media/review-night.png">
-  <img src=".github/media/review-day.png" alt="A meeting seen from close by. The CEO has a hand up, and next to them is the report of the employee, with a box to say what should change and buttons to approve it or ask for changes.">
-</picture>
+![A meeting seen from close by. The CEO has a hand up, and next to them is the report of the employee, with a box to say what should change and buttons to approve it or ask for changes.](.github/media/review.png)
 
 When somebody finishes, the CEO meets them and puts a hand up: that one is for you. Open it with
 **Review**, or click on anybody to read their file. Then:

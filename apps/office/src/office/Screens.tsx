@@ -59,7 +59,7 @@ const material = new ShaderMaterial({
     }
   `,
   fragmentShader: /* glsl */ `
-    uniform vec3 uTones[5];
+    uniform vec3 uTones[4];
     uniform float uTime;
     varying vec2 vUv;
     flat varying float vSeed;

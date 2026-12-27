@@ -37,7 +37,7 @@ const glass = new ShaderMaterial({
     }
   `,
   fragmentShader: /* glsl */ `
-    uniform vec3 uTones[5];
+    uniform vec3 uTones[4];
     varying vec3 vPlace;
     void main() {
       float across = vPlace.x + vPlace.z + vPlace.y * 0.7;
@@ -65,7 +65,7 @@ export function Room({ layout }: { layout: Layout }) {
   const { ground, north, west, fixed, small, frames, panes } = useMemo(() => {
     const [width, depth, middle] = [x1 - x0, z1 - z0, (z0 + z1) / 2];
     return {
-      ground: new Parts().box([width, 0.3, depth], [0, -0.3, middle], "floor").build(),
+      ground: new Parts().box([width, 0.3, depth], [0, -0.3, middle]).build(),
       north: new Parts()
         .box([width + WALL_THICKNESS, WALL + 0.3, WALL_THICKNESS], [-WALL_THICKNESS / 2, -0.3, z0])
         .build(),

@@ -1,6 +1,6 @@
 import type { FactoryState, Office, Report } from "@agent-factory/protocol";
 import type { Link } from "../factory.ts";
-import { setTheme, useView, visitOffice } from "../view.ts";
+import { visitOffice } from "../view.ts";
 import { count, toolOf } from "./words.ts";
 
 /** Which office this is, and the way to the others. */
@@ -18,7 +18,6 @@ export function Letterhead({
   waiting: Report[];
   onReview: () => void;
 }) {
-  const theme = useView((view) => view.theme);
   const offices = Object.values(state.offices).sort((a, b) => a.openedAt - b.openedAt);
   const waitingIn = (id: string) => waiting.filter(({ officeId }) => officeId === id).length;
   const here = office ? waitingIn(office.id) : 0;
@@ -54,9 +53,6 @@ export function Letterhead({
             <span className="narrow">Review {waiting.length}</span>
           </button>
         )}
-        <button type="button" onClick={() => setTheme(theme === "day" ? "night" : "day")}>
-          {theme === "day" ? "Night" : "Day"}
-        </button>
       </div>
     </header>
   );

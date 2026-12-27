@@ -86,7 +86,7 @@ const page = new ShaderMaterial({
     uniform float uScale;
     uniform float uWidth;
     uniform float uWobble;
-    uniform vec3 uTones[5];
+    uniform vec3 uTones[4];
     varying vec2 vUv;
 
     float hash(vec2 p) {

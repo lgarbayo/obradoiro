@@ -1,7 +1,7 @@
 import { Canvas } from "@react-three/fiber";
 import { type RefObject, useMemo, useSyncExternalStore } from "react";
 import { PCFShadowMap } from "three";
-import { applyTheme, THEMES, type ThemeName } from "../ink/theme.ts";
+import { PAPER } from "../ink/theme.ts";
 import type { Company } from "../sim/company.ts";
 import { Belt } from "./Belt.tsx";
 import { Board } from "./Board.tsx";
@@ -17,7 +17,6 @@ import { Pace, Tick } from "./Tick.tsx";
 
 export interface SceneProps {
   company: Company;
-  theme: ThemeName;
   personId: string | null;
   insets: Insets;
   /** Where the name tags are, by agent id. */
@@ -25,11 +24,10 @@ export interface SceneProps {
   onPick: (agentId: string | null) => void;
 }
 
-export function Scene({ company, theme, personId, insets, tags, onPick }: SceneProps) {
+export function Scene({ company, personId, insets, tags, onPick }: SceneProps) {
   useSyncExternalStore(company.subscribe, () => company.version);
   const { layout } = company;
   const screens = useMemo(() => screensOf(company, layout), [company, layout]);
-  useMemo(() => applyTheme(theme), [theme]);
 
   return (
     <Canvas
@@ -41,7 +39,7 @@ export function Scene({ company, theme, personId, insets, tags, onPick }: SceneP
       camera={{ fov: FIELD_OF_VIEW, near: 1, far: 400, position: [20, 26, 28] }}
       onPointerMissed={() => onPick(null)}
     >
-      <color attach="background" args={[THEMES[theme].page]} />
+      <color attach="background" args={[PAPER]} />
       <Light floor={layout.floor} />
       <Room layout={layout} />
       <Screens screens={screens} />

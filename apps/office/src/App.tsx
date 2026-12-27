@@ -13,13 +13,10 @@ import { openFile, useView, visitOffice } from "./view.ts";
 export function App() {
   useEffect(follow, []);
   const { state, link } = useFactory();
-  const { officeId, personId, theme } = useView();
+  const { officeId, personId } = useView();
   const office = currentOffice(state, officeId);
   const tags = useRef(new Map<string, HTMLElement>());
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
   const waiting = useMemo(() => waitingReports(state), [state]);
   useEffect(() => {
     const title = office ? `${office.title} · Agent Factory` : "Agent Factory";
@@ -54,7 +51,6 @@ export function App() {
       <div className="scene">
         <Scene
           company={company}
-          theme={theme}
           personId={person?.id ?? null}
           insets={insets}
           tags={tags}

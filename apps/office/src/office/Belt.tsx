@@ -21,7 +21,7 @@ export function Belt({ travelled }: { travelled: () => number }) {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform vec3 uTones[5];
+        uniform vec3 uTones[4];
         uniform float uTravelled;
         varying float vAlong;
         void main() {
