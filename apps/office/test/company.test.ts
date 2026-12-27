@@ -252,7 +252,7 @@ describe("finished work", () => {
     expect(world.company.meeting).toBeNull();
     // Nobody stays on the sofa for ever.
     expect(
-      world.passes(400, () => !world.company.people.has("a")),
+      world.passes(700, () => !world.company.people.has("a")),
       world.map,
     ).toBe(true);
   });

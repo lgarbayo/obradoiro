@@ -74,15 +74,27 @@ function useInsets(fileOpen: boolean): Insets {
 /** What to show when there is no company to look at. */
 function Notice({ link }: { link: Link }) {
   if (link === "opening") return null;
-  const [title, text] = {
-    open: ["Nobody has come in yet", "The office fills up as soon as one of your agents starts."],
-    lost: ["The factory is closed", "Start it with npm start. This page opens by itself."],
-    locked: ["This door is locked", "Open the link that Agent Factory printed when it started."],
-  }[link];
+  if (link !== "open") {
+    const [title, text] = {
+      lost: ["The factory is closed", "Start it with npm start. This page opens by itself."],
+      locked: ["This door is locked", "Open the link that Agent Factory printed when it started."],
+    }[link];
+    return (
+      <section className="notice">
+        <h2>{title}</h2>
+        <p>{text}</p>
+      </section>
+    );
+  }
   return (
     <section className="notice">
-      <h2>{title}</h2>
-      <p>{text}</p>
+      <h2>Nobody has come in yet</h2>
+      <p>Threads of T3 Code show up on their own. To let in Claude Code or Codex, run:</p>
+      <p>
+        <code>npm start -- connect claude</code>
+        <br />
+        <code>npm start -- connect codex</code>
+      </p>
     </section>
   );
 }

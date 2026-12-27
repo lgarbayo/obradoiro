@@ -19,7 +19,7 @@ const BELT_GAP = 1.1;
 /** Meetings about work that is already settled. With more than these, the rest are skipped. */
 const FORMALITIES = 2;
 /** After this long on the sofa, people go home. */
-const BREAK_MS = 5 * 60_000;
+const BREAK_MS = 10 * 60_000;
 
 type Wish = "work" | "report" | "rest" | "leave";
 
