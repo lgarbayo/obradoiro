@@ -1,0 +1,363 @@
+import type { Activity, Delivery, Envelope, FactoryEvent, Verdict } from "./events.ts";
+
+/**
+ * The factory at one moment. The hub and the office run the same reducer over the same events, so
+ * the office only needs a snapshot and then the events that follow it.
+ */
+
+/**
+ * - `working`: on the job.
+ * - `waiting`: stopped until you answer a question or allow something.
+ * - `reporting`: finished, and the report is waiting for a verdict.
+ * - `done` / `failed`: the report has been reviewed.
+ * - `stopped`: ended without a report, because somebody cancelled it.
+ * - `idle`: a CEO with nothing to do.
+ */
+export type AgentStatus =
+  "working" | "waiting" | "reporting" | "done" | "failed" | "stopped" | "idle";
+
+export interface Office {
+  id: string;
+  title: string;
+  source: string;
+  project?: string;
+  ceoId: string;
+  /** How many people this office has hired so far. */
+  hires: number;
+  openedAt: number;
+  updatedAt: number;
+}
+
+export interface Agent {
+  id: string;
+  officeId: string;
+  /** Null for the CEO. */
+  managerId: string | null;
+  /** Employee number: 0 for the CEO, then 1, 2, 3... */
+  number: number;
+  name: string;
+  role?: string;
+  provider?: string;
+  model?: string;
+  brief?: string;
+  status: AgentStatus;
+  activity: Activity | null;
+  /** How many things it has done, not counting thinking. */
+  steps: number;
+  hiredAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  /** The last thing you told the CEO. */
+  lastPrompt?: { text: string; at: number };
+}
+
+export interface Report {
+  id: string;
+  officeId: string;
+  agentId: string;
+  /** 1 for the first delivery, 2 after a request for changes, and so on. */
+  round: number;
+  outcome: "success" | "failure";
+  summary: string;
+  submittedAt: number;
+  holdUntil: number | null;
+  status: "pending" | Verdict;
+  feedback?: string;
+  reviewedBy?: "you" | "ceo" | "history";
+  reviewedAt?: number;
+  delivery?: Delivery;
+}
+
+export interface FactoryState {
+  offices: Record<string, Office>;
+  agents: Record<string, Agent>;
+  reports: Record<string, Report>;
+}
+
+export const emptyFactory = (): FactoryState => ({ offices: {}, agents: {}, reports: {} });
+
+/**
+ * Applies one event. Events that refer to something unknown, or that change nothing, return the
+ * same state object, so callers can tell them apart with `===`.
+ */
+export function reduce(state: FactoryState, { at, event }: Omit<Envelope, "seq">): FactoryState {
+  switch (event.type) {
+    case "office.opened":
+      return openOffice(state, at, event);
+
+    case "office.updated": {
+      const office = state.offices[event.officeId];
+      if (!office) return state;
+      const next = patch(office, { title: event.title, project: event.project });
+      return next === office ? state : putOffice(state, next);
+    }
+
+    case "office.closed": {
+      if (!state.offices[event.officeId]) return state;
+      const elsewhere = <T extends { officeId: string }>(all: Record<string, T>) =>
+        Object.fromEntries(Object.entries(all).filter(([, x]) => x.officeId !== event.officeId));
+      const { [event.officeId]: _closed, ...offices } = state.offices;
+      return { offices, agents: elsewhere(state.agents), reports: elsewhere(state.reports) };
+    }
+
+    case "ceo.prompted": {
+      const ceo = state.agents[state.offices[event.officeId]?.ceoId ?? ""];
+      if (!ceo) return state;
+      return touch(
+        putAgent(state, {
+          ...ceo,
+          status: "working",
+          activity: null,
+          lastPrompt: { text: event.text, at },
+          updatedAt: at,
+        }),
+        event.officeId,
+        at,
+      );
+    }
+
+    case "agent.hired":
+      return hire(state, at, event);
+
+    case "agent.updated": {
+      const agent = employee(state, event);
+      if (!agent) return state;
+      const { name, role, model, brief } = event;
+      const next = patch(agent, { name, role, model, brief });
+      return next === agent ? state : putAgent(state, next);
+    }
+
+    case "agent.status": {
+      const agent = employee(state, event);
+      if (!agent || agent.status === event.status) return state;
+      const ended = ["done", "failed", "stopped"].includes(event.status);
+      return touch(
+        putAgent(state, {
+          ...agent,
+          status: event.status,
+          activity: event.status === "working" ? agent.activity : null,
+          updatedAt: at,
+          finishedAt: ended ? (agent.finishedAt ?? at) : null,
+        }),
+        event.officeId,
+        at,
+      );
+    }
+
+    case "agent.activity": {
+      const agent = employee(state, event);
+      // Tools report in the background, so an activity can arrive after the agent has finished.
+      if (!agent || !["working", "waiting", "idle"].includes(agent.status)) return state;
+      const { kind, label } = event.activity;
+      const same = agent.activity?.kind === kind && agent.activity.label === label;
+      if (same && agent.status === "working" && kind === "think") return state;
+      return touch(
+        putAgent(state, {
+          ...agent,
+          status: "working",
+          activity: event.activity,
+          steps: agent.steps + (kind === "think" ? 0 : 1),
+          updatedAt: at,
+        }),
+        event.officeId,
+        at,
+      );
+    }
+
+    case "report.submitted":
+      return submit(state, at, event);
+
+    case "report.released": {
+      const report = state.reports[event.reportId];
+      if (!report || report.holdUntil === null) return state;
+      return putReport(state, { ...report, holdUntil: null });
+    }
+
+    case "report.reviewed":
+      return review(state, at, event);
+  }
+}
+
+/** The newest report of an agent, if it has handed one in. */
+export function latestReport(state: FactoryState, agentId: string): Report | undefined {
+  let latest: Report | undefined;
+  for (const report of Object.values(state.reports)) {
+    if (report.agentId === agentId && report.round > (latest?.round ?? 0)) latest = report;
+  }
+  return latest;
+}
+
+type Of<T extends FactoryEvent["type"]> = Extract<FactoryEvent, { type: T }>;
+
+function openOffice(state: FactoryState, at: number, event: Of<"office.opened">): FactoryState {
+  const { office, ceo } = event;
+  const known = state.offices[office.id];
+  if (known) {
+    const boss = state.agents[known.ceoId];
+    const nextOffice = patch(known, { title: office.title, project: office.project });
+    const nextBoss = boss && patch(boss, { provider: ceo.provider, model: ceo.model });
+    if (nextOffice === known && nextBoss === boss) return state;
+    const renamed = putOffice(state, nextOffice);
+    return nextBoss ? putAgent(renamed, nextBoss) : renamed;
+  }
+  return {
+    ...state,
+    offices: {
+      ...state.offices,
+      [office.id]: { ...office, ceoId: ceo.id, hires: 0, openedAt: at, updatedAt: at },
+    },
+    agents: {
+      ...state.agents,
+      [ceo.id]: {
+        ...ceo,
+        officeId: office.id,
+        managerId: null,
+        number: 0,
+        name: "CEO",
+        status: "idle",
+        activity: null,
+        steps: 0,
+        hiredAt: at,
+        updatedAt: at,
+        finishedAt: null,
+      },
+    },
+  };
+}
+
+function hire(state: FactoryState, at: number, event: Of<"agent.hired">): FactoryState {
+  const office = state.offices[event.officeId];
+  if (!office) return state;
+  const { managerId, ...details } = event.agent;
+  const known = state.agents[details.id];
+  if (known) {
+    if (known.officeId !== office.id || known.managerId === null) return state;
+    const { name, role, model, brief } = details;
+    const back = patch(known, { name, role, model, brief });
+    if (known.status === "working") return back === known ? state : putAgent(state, back);
+    return touch(
+      putAgent(state, {
+        ...back,
+        status: "working",
+        activity: null,
+        updatedAt: at,
+        finishedAt: null,
+      }),
+      office.id,
+      at,
+    );
+  }
+  const boss = state.agents[managerId ?? ""];
+  const number = office.hires + 1;
+  return {
+    ...state,
+    offices: { ...state.offices, [office.id]: { ...office, hires: number, updatedAt: at } },
+    agents: {
+      ...state.agents,
+      [details.id]: {
+        ...details,
+        officeId: office.id,
+        managerId: boss?.officeId === office.id ? boss.id : office.ceoId,
+        number,
+        status: "working",
+        activity: null,
+        steps: 0,
+        hiredAt: at,
+        updatedAt: at,
+        finishedAt: null,
+      },
+    },
+  };
+}
+
+function submit(state: FactoryState, at: number, event: Of<"report.submitted">): FactoryState {
+  const { report } = event;
+  const agent = state.agents[report.agentId];
+  if (!agent || agent.officeId !== event.officeId || agent.managerId === null) return state;
+  if (state.reports[report.id]) return state;
+  const round = (latestReport(state, agent.id)?.round ?? 0) + 1;
+  const filed = putReport(state, {
+    ...report,
+    officeId: event.officeId,
+    round,
+    submittedAt: at,
+    holdUntil: report.holdUntil ?? null,
+    status: "pending",
+  });
+  return touch(
+    putAgent(filed, {
+      ...agent,
+      status: "reporting",
+      activity: null,
+      updatedAt: at,
+      finishedAt: at,
+    }),
+    event.officeId,
+    at,
+  );
+}
+
+function review(state: FactoryState, at: number, event: Of<"report.reviewed">): FactoryState {
+  const report = state.reports[event.reportId];
+  if (!report || report.officeId !== event.officeId || report.status !== "pending") return state;
+  const reviewed = putReport(state, {
+    ...report,
+    status: event.verdict,
+    feedback: event.feedback,
+    reviewedBy: event.by,
+    reviewedAt: at,
+    delivery: event.delivery,
+    holdUntil: null,
+  });
+  const agent = state.agents[report.agentId];
+  // They may have been sent back to work, or handed in something newer, in the meantime.
+  if (agent?.status !== "reporting" || latestReport(state, agent.id)?.id !== report.id) {
+    return touch(reviewed, event.officeId, at);
+  }
+
+  const carriesOn = event.verdict === "changes_requested" && event.delivery === "agent";
+  const over = report.outcome === "failure" ? "failed" : "done";
+  return touch(
+    putAgent(reviewed, {
+      ...agent,
+      status: carriesOn ? "working" : over,
+      updatedAt: at,
+      finishedAt: carriesOn ? null : agent.finishedAt,
+    }),
+    event.officeId,
+    at,
+  );
+}
+
+function employee(state: FactoryState, event: { officeId: string; agentId: string }) {
+  const agent = state.agents[event.agentId];
+  return agent?.officeId === event.officeId ? agent : undefined;
+}
+
+/** Copies over the values that are given and different, or returns the same object. */
+function patch<T extends object>(target: T, values: Partial<T>): T {
+  const changed = Object.entries(values).filter(
+    ([key, value]) => value !== undefined && value !== target[key as keyof T],
+  );
+  return changed.length ? { ...target, ...Object.fromEntries(changed) } : target;
+}
+
+const putOffice = (state: FactoryState, office: Office): FactoryState => ({
+  ...state,
+  offices: { ...state.offices, [office.id]: office },
+});
+
+const putAgent = (state: FactoryState, agent: Agent): FactoryState => ({
+  ...state,
+  agents: { ...state.agents, [agent.id]: agent },
+});
+
+const putReport = (state: FactoryState, report: Report): FactoryState => ({
+  ...state,
+  reports: { ...state.reports, [report.id]: report },
+});
+
+function touch(state: FactoryState, officeId: string, at: number): FactoryState {
+  const office = state.offices[officeId];
+  return office ? putOffice(state, { ...office, updatedAt: at }) : state;
+}

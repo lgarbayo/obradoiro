@@ -1,0 +1,193 @@
+import { describe, expect, test } from "vitest";
+import {
+  emptyFactory,
+  type FactoryEvent,
+  factoryEvent,
+  latestReport,
+  reduce,
+} from "../src/index.ts";
+
+const open: FactoryEvent = {
+  type: "office.opened",
+  office: { id: "o1", title: "Launch the website", source: "test" },
+  ceo: { id: "ceo", provider: "claude" },
+};
+const hire = (id: string, extra: object = {}): FactoryEvent => ({
+  type: "agent.hired",
+  officeId: "o1",
+  agent: { id, name: `Task ${id}`, ...extra },
+});
+const report = (id: string, agentId: string, extra: object = {}): FactoryEvent => ({
+  type: "report.submitted",
+  officeId: "o1",
+  report: { id, agentId, outcome: "success", summary: "All done", ...extra },
+});
+const reviewed = (reportId: string, extra: object): FactoryEvent =>
+  ({ type: "report.reviewed", officeId: "o1", reportId, by: "you", ...extra }) as FactoryEvent;
+
+/** Plays events one second apart. */
+const play = (...events: FactoryEvent[]) =>
+  events.reduce((state, event, i) => reduce(state, { at: (i + 1) * 1000, event }), emptyFactory());
+
+describe("opening an office", () => {
+  test("puts an idle CEO in it", () => {
+    const state = play(open);
+    expect(state.offices.o1).toMatchObject({ ceoId: "ceo", hires: 0, openedAt: 1000 });
+    expect(state.agents.ceo).toMatchObject({ number: 0, managerId: null, status: "idle" });
+  });
+
+  test("twice keeps the people and takes the new title", () => {
+    const again = { ...open, office: { ...open.office, title: "Relaunch" } } as FactoryEvent;
+    const state = play(open, hire("a"), again);
+    expect(state.offices.o1?.title).toBe("Relaunch");
+    expect(state.agents.a?.status).toBe("working");
+  });
+
+  test("and closing it takes everyone with it, but nobody from other offices", () => {
+    const other: FactoryEvent = {
+      type: "office.opened",
+      office: { id: "o2", title: "Other", source: "test" },
+      ceo: { id: "ceo2" },
+    };
+    const state = play(open, other, hire("a"), report("r", "a"), {
+      type: "office.closed",
+      officeId: "o1",
+    });
+    expect(Object.keys(state.offices)).toEqual(["o2"]);
+    expect(Object.keys(state.agents)).toEqual(["ceo2"]);
+    expect(state.reports).toEqual({});
+  });
+});
+
+describe("the CEO", () => {
+  test("gets to work when you send a prompt", () => {
+    const state = play(open, { type: "ceo.prompted", officeId: "o1", text: "Ship it" });
+    expect(state.agents.ceo).toMatchObject({
+      status: "working",
+      lastPrompt: { text: "Ship it", at: 2000 },
+    });
+  });
+});
+
+describe("hiring", () => {
+  test("numbers people in order and has them report to the CEO by default", () => {
+    const state = play(
+      open,
+      hire("a"),
+      hire("b", { managerId: "a" }),
+      hire("c", { managerId: "x" }),
+    );
+    expect([state.agents.a, state.agents.b, state.agents.c].map((x) => x?.number)).toEqual([
+      1, 2, 3,
+    ]);
+    expect([state.agents.a, state.agents.b, state.agents.c].map((x) => x?.managerId)).toEqual([
+      "ceo",
+      "a",
+      "ceo",
+    ]);
+  });
+
+  test("somebody who had finished puts them back to work with the same number", () => {
+    const state = play(
+      open,
+      hire("a"),
+      report("r", "a"),
+      reviewed("r", { verdict: "approved" }),
+      hire("a"),
+    );
+    expect(state.agents.a).toMatchObject({ number: 1, status: "working", finishedAt: null });
+    expect(state.offices.o1?.hires).toBe(1);
+  });
+
+  test("into an office that does not exist changes nothing", () => {
+    const state = emptyFactory();
+    expect(reduce(state, { at: 1, event: hire("a") })).toBe(state);
+  });
+});
+
+describe("activity", () => {
+  const doing = (kind: "think" | "read", label: string): FactoryEvent => ({
+    type: "agent.activity",
+    officeId: "o1",
+    agentId: "a",
+    activity: { kind, label },
+  });
+
+  test("counts steps, but not thinking", () => {
+    const state = play(open, hire("a"), doing("read", "Reading a.ts"), doing("think", "Thinking"));
+    expect(state.agents.a).toMatchObject({ steps: 1, activity: { kind: "think" } });
+  });
+
+  test("that arrives late does not pull somebody out of a meeting", () => {
+    const state = play(open, hire("a"), report("r", "a"), doing("read", "Reading a.ts"));
+    expect(state.agents.a).toMatchObject({ status: "reporting", activity: null });
+  });
+
+  test("means the agent got its answer", () => {
+    const state = play(
+      open,
+      hire("a"),
+      { type: "agent.status", officeId: "o1", agentId: "a", status: "waiting" },
+      doing("read", "Reading a.ts"),
+    );
+    expect(state.agents.a?.status).toBe("working");
+  });
+});
+
+describe("reports", () => {
+  test("wait for a verdict", () => {
+    const state = play(open, hire("a"), report("r", "a", { holdUntil: 9000 }));
+    expect(state.reports.r).toMatchObject({ status: "pending", round: 1, holdUntil: 9000 });
+    expect(state.agents.a?.status).toBe("reporting");
+  });
+
+  test("approved ones end the job", () => {
+    const state = play(open, hire("a"), report("r", "a"), reviewed("r", { verdict: "approved" }));
+    expect(state.reports.r).toMatchObject({ status: "approved", reviewedAt: 4000 });
+    expect(state.agents.a).toMatchObject({ status: "done", finishedAt: 3000 });
+  });
+
+  test("sent back to the agent put it to work again, and the next one is round two", () => {
+    const changes = reviewed("r", {
+      verdict: "changes_requested",
+      feedback: "Use purple",
+      delivery: "agent",
+    });
+    const back = play(open, hire("a"), report("r", "a"), changes);
+    expect(back.agents.a?.status).toBe("working");
+    const again = reduce(back, { at: 9000, event: report("r2", "a") });
+    expect(latestReport(again, "a")).toMatchObject({ id: "r2", round: 2 });
+  });
+
+  test("sent to the CEO leave the employee free", () => {
+    const changes = reviewed("r", { verdict: "changes_requested", delivery: "ceo" });
+    expect(play(open, hire("a"), report("r", "a"), changes).agents.a?.status).toBe("done");
+  });
+
+  test("get one verdict only", () => {
+    const state = play(open, hire("a"), report("r", "a"), reviewed("r", { verdict: "approved" }));
+    const late = reviewed("r", { verdict: "changes_requested", delivery: "agent" });
+    expect(reduce(state, { at: 9000, event: late })).toBe(state);
+  });
+
+  test("of a failure end as failed", () => {
+    const state = play(
+      open,
+      hire("a"),
+      report("r", "a", { outcome: "failure" }),
+      reviewed("r", { verdict: "approved" }),
+    );
+    expect(state.agents.a?.status).toBe("failed");
+  });
+
+  test("the CEO does not hand any in", () => {
+    const state = play(open);
+    expect(reduce(state, { at: 5, event: report("r", "ceo") })).toBe(state);
+  });
+});
+
+test("events from outside are checked", () => {
+  expect(factoryEvent.safeParse(hire("a")).success).toBe(true);
+  expect(factoryEvent.safeParse({ type: "agent.hired", officeId: "o1" }).success).toBe(false);
+  expect(factoryEvent.safeParse({ type: "agent.fired", officeId: "o1" }).success).toBe(false);
+});
