@@ -338,7 +338,15 @@ test("sends your notes to the thread of the CEO", async () => {
     officeId: OFFICE,
     report: { id: "r", agentId: "claude:a1", outcome: "success", summary: "Done" },
   });
-  const report = await hub.review("r", { verdict: "changes_requested", feedback: "Add a test" });
+  const ceoIs = (status: "waiting" | "working") =>
+    hub.publish({ type: "agent.status", officeId: OFFICE, agentId: `${OFFICE}:ceo`, status });
+  const changes = { verdict: "changes_requested", feedback: "Add a test" } as const;
+  ceoIs("waiting");
+  await expect(hub.review("r", changes)).rejects.toThrow("Answer that one first");
+  expect(send).not.toHaveBeenCalled();
+
+  ceoIs("working");
+  const report = await hub.review("r", changes);
   stop?.();
   real.db.close();
   rmSync(dir, { recursive: true });

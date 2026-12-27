@@ -87,7 +87,7 @@ export async function followT3(
   const file = findT3(options.dir);
   if (!file) return undefined;
   const reader = new T3Reader(hub, await open(file), options.now);
-  hub.addCourier(T3_CODE, courier(options.send ?? sendWithCli));
+  hub.addCourier(T3_CODE, courier(hub, options.send ?? sendWithCli));
 
   let complained = false;
   const look = () => {
@@ -371,8 +371,12 @@ function ceoState(run: string | null): "working" | "waiting" | "idle" {
 
 /** Your notes go to the thread of the CEO, as a message from you. */
 const courier =
-  (send: NonNullable<T3Options["send"]>): Courier =>
+  (hub: Hub, send: NonNullable<T3Options["send"]>): Courier =>
   async ({ office, agent, feedback }) => {
+    // T3 Code would take the notes for the answer.
+    if (hub.state.agents[office.ceoId]?.status === "waiting") {
+      throw new Error("It has a question for you in T3 Code. Answer that one first.");
+    }
     await send(office.id.slice(PREFIX.length), notesForCeo(agent, feedback));
     return "ceo";
   };
