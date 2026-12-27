@@ -44,8 +44,8 @@ const post = (path: string, body: unknown, init: Parameters<typeof call>[1] = {}
   });
 
 /** Reads events from the live stream. */
-async function* listen(signal: AbortSignal) {
-  const response = await call("/api/stream", { signal });
+async function* listen(signal: AbortSignal, path = "/api/stream?watching") {
+  const response = await call(path, { signal });
   let text = "";
   for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
     text += new TextDecoder().decode(chunk);
@@ -120,7 +120,7 @@ describe("events", () => {
     const first = (await stream.next()).value;
     expect(first).toMatchObject({
       event: "snapshot",
-      data: { seq: 0, settings: { review: "you" } },
+      data: { seq: 0, settings: { review: "you" }, couriers: ["claude-code", "codex"] },
     });
     expect(factory.hub.viewers).toBe(1);
 
@@ -131,6 +131,14 @@ describe("events", () => {
     });
     stop.abort();
     await expect.poll(() => factory.hub.viewers).toBe(0);
+  });
+
+  test("reach a window in the background too, but nobody is watching there", async () => {
+    const stop = new AbortController();
+    const stream = listen(stop.signal, "/api/stream");
+    expect((await stream.next()).value).toMatchObject({ event: "snapshot" });
+    expect(factory.hub.viewers).toBe(0);
+    stop.abort();
   });
 });
 

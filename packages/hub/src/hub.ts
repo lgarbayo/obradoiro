@@ -44,7 +44,7 @@ export interface HubOptions {
   now?: () => number;
   /** How long an agent may be kept waiting for a verdict. */
   holdMs?: number;
-  /** How long agents keep waiting after the last window closes. Covers a page reload. */
+  /** How long agents keep waiting after you look away. Long enough to go and check their work. */
   graceMs?: number;
 }
 
@@ -76,7 +76,12 @@ export class Hub {
   #viewers = 0;
   #graceTimer: NodeJS.Timeout | undefined;
 
-  constructor({ saved, now = Date.now, holdMs = 10 * 60_000, graceMs = 20_000 }: HubOptions = {}) {
+  constructor({
+    saved,
+    now = Date.now,
+    holdMs = 10 * 60_000,
+    graceMs = 2 * 60_000,
+  }: HubOptions = {}) {
     this.#state = saved?.state ?? emptyFactory();
     this.#seq = saved?.seq ?? 0;
     this.#settings = saved?.settings ?? { review: "you" };
@@ -139,9 +144,9 @@ export class Hub {
     this.#couriers.set(source, courier);
   }
 
-  /** Whether somebody takes notes to the orchestrators of a tool. */
-  reaches(source: string): boolean {
-    return this.#couriers.has(source);
+  /** The tools whose orchestrators can get your notes. */
+  get couriers(): string[] {
+    return [...this.#couriers.keys()];
   }
 
   configure(settings: Partial<Settings>): void {
@@ -155,7 +160,7 @@ export class Hub {
     }
   }
 
-  /** Somebody opened a window. Call the returned function when they close it. */
+  /** Somebody is watching. Call the returned function when they stop. */
   enter(): () => void {
     this.#viewers += 1;
     clearTimeout(this.#graceTimer);

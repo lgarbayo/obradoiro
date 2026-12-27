@@ -101,7 +101,7 @@ export class FrontDesk {
     const { source, thread, input } = call;
     const event = input.hook_event_name;
     // T3 Code says everything about its own threads. All that is missing there is the wait.
-    const isT3 = thread !== undefined && this.#hub.reaches(T3_CODE);
+    const isT3 = thread !== undefined && this.#hub.couriers.includes(T3_CODE);
     if (isT3 && event !== "SubagentStop") return {};
 
     const officeId = isT3 ? officeOfThread(thread) : `${TOOLS[source].prefix}:${input.session_id}`;

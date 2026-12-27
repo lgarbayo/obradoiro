@@ -95,7 +95,9 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
       if (!isAuthorized(request, token)) {
         throw new HttpError(401, "Open the link that agent-factory printed when it started.");
       }
-      if (reading && path === "/api/stream") return stream(hub, response);
+      if (reading && path === "/api/stream") {
+        return stream(hub, response, url.searchParams.has("watching"));
+      }
       if (reading && path === "/api/state") return sendJson(response, 200, snapshot(hub));
 
       const route = post[path];
@@ -114,10 +116,18 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
   return server;
 }
 
-const snapshot = (hub: Hub) => ({ seq: hub.seq, state: hub.state, settings: hub.settings });
+const snapshot = (hub: Hub) => ({
+  seq: hub.seq,
+  state: hub.state,
+  settings: hub.settings,
+  couriers: hub.couriers,
+});
 
-/** Sends the whole state first and then every change, until the window closes. */
-function stream(hub: Hub, response: ServerResponse): void {
+/**
+ * Sends the whole state first and then every change, until the window closes. Agents only wait
+ * for a verdict while somebody is watching: a window left in the background does not count.
+ */
+function stream(hub: Hub, response: ServerResponse, isWatching: boolean): void {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-store",
@@ -129,12 +139,12 @@ function stream(hub: Hub, response: ServerResponse): void {
   const unsubscribe = hub.subscribe((change) =>
     change.type === "event" ? send("change", change.envelope) : send("settings", change.settings),
   );
-  const leave = hub.enter();
+  const leave = isWatching ? hub.enter() : undefined;
   const heartbeat = setInterval(() => response.write(": still here\n\n"), HEARTBEAT_MS);
   response.on("close", () => {
     clearInterval(heartbeat);
     unsubscribe();
-    leave();
+    leave?.();
   });
 }
 
