@@ -2,10 +2,10 @@ import {
   type Camera,
   Color,
   DoubleSide,
-  HalfFloatType,
   NearestFilter,
   type Scene,
   ShaderMaterial,
+  SRGBColorSpace,
   Vector2,
   type WebGLRenderer,
   WebGLRenderTarget,
@@ -148,7 +148,7 @@ Object.assign(page.uniforms, inkUniforms);
 
 /** Renders the scene as a pen drawing. */
 export class InkPass {
-  readonly #color = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+  readonly #color = new WebGLRenderTarget(1, 1, { colorSpace: SRGBColorSpace });
   readonly #surfaces = new WebGLRenderTarget(1, 1, {
     minFilter: NearestFilter,
     magFilter: NearestFilter,
@@ -165,7 +165,14 @@ export class InkPass {
       this.#color.setSize(width, height);
       this.#surfaces.setSize(width, height);
     }
-    inkUniforms.uScale.value = renderer.getPixelRatio();
+    const density = renderer.getPixelRatio();
+    // Smooth edges cost a lot, and with small pixels the pen already covers them.
+    const samples = density < 1.5 ? 4 : 0;
+    if (this.#color.samples !== samples) {
+      this.#color.samples = samples;
+      this.#color.dispose();
+    }
+    inkUniforms.uScale.value = density;
     page.uniforms.tColor = { value: this.#color.texture };
     page.uniforms.tSurfaces = { value: this.#surfaces.texture };
     page.uniforms.uTexel?.value.set(1 / width, 1 / height);

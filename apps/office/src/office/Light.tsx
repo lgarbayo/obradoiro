@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DirectionalLight } from "three";
 import type { Layout } from "../sim/layout.ts";
 
 /** One lamp for everything, high up in the south-west, so shadows fall away from the camera. */
-export function Light({ floor, detail = 4096 }: { floor: Layout["floor"]; detail?: number }) {
+export function Light({ floor }: { floor: Layout["floor"] }) {
   const light = useRef<DirectionalLight>(null);
+  // Phones have neither the pixels to tell the difference nor the power to spare.
+  const [detail] = useState(() => (Math.min(screen.width, screen.height) < 600 ? 2048 : 4096));
   const middle = (floor.z0 + floor.z1) / 2;
   const reach = Math.hypot(floor.x1 - floor.x0, floor.z1 - floor.z0) / 2 + 0.5;
 
