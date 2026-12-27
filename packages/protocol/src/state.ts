@@ -258,25 +258,19 @@ function hire(state: FactoryState, at: number, event: Of<"agent.hired">): Factor
   }
   const boss = state.agents[managerId ?? ""];
   const number = office.hires + 1;
-  return {
-    ...state,
-    offices: { ...state.offices, [office.id]: { ...office, hires: number, updatedAt: at } },
-    agents: {
-      ...state.agents,
-      [details.id]: {
-        ...details,
-        officeId: office.id,
-        managerId: boss?.officeId === office.id ? boss.id : office.ceoId,
-        number,
-        status: "working",
-        activity: null,
-        steps: 0,
-        hiredAt: at,
-        updatedAt: at,
-        finishedAt: null,
-      },
-    },
-  };
+  const hired = putAgent(putOffice(state, { ...office, hires: number }), {
+    ...details,
+    officeId: office.id,
+    managerId: boss?.officeId === office.id ? boss.id : office.ceoId,
+    number,
+    status: "working",
+    activity: null,
+    steps: 0,
+    hiredAt: at,
+    updatedAt: at,
+    finishedAt: null,
+  });
+  return touch(hired, office.id, at);
 }
 
 function submit(state: FactoryState, at: number, event: Of<"report.submitted">): FactoryState {
@@ -371,7 +365,9 @@ const putReport = (state: FactoryState, report: Report): FactoryState => ({
   reports: { ...state.reports, [report.id]: report },
 });
 
+/** Notes that something happened in an office. Old news does not make it older. */
 function touch(state: FactoryState, officeId: string, at: number): FactoryState {
   const office = state.offices[officeId];
-  return office ? putOffice(state, { ...office, updatedAt: at }) : state;
+  if (!office) return state;
+  return putOffice(state, { ...office, updatedAt: Math.max(office.updatedAt, at) });
 }

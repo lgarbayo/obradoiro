@@ -257,6 +257,15 @@ describe("a thread that gives out work", () => {
 });
 
 describe("what was there before", () => {
+  test("does not make the office look abandoned", () => {
+    t3.thread(THREAD);
+    t3.run(THREAD, 1, "completed");
+    t3.helper("old", "completed", { completed: at(2) });
+    look();
+    hub.closeQuiet(60_000);
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+  });
+
   test("does not ask for a review of old work", () => {
     t3.thread(THREAD);
     t3.run(THREAD, 1, "completed");
