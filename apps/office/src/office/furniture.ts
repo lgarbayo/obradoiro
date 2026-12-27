@@ -14,6 +14,8 @@ const { PI } = Math;
 export const WALL = 2.7;
 /** Walls are centred on the edge of the floor. */
 export const WALL_THICKNESS = 0.2;
+/** On top of the north wall. */
+export const SIGN = { text: "AGENT FACTORY", size: 0.92 };
 
 export function chair() {
   const parts = new Parts()
@@ -265,9 +267,9 @@ export function interior({ ceo, floor }: Layout) {
     .box([0.03, 0.1, front + 2.03], [west + 0.015, 0, (front - 2.03) / 2]);
 
   hiringLine(parts);
-  letter(parts, "AGENT FACTORY", {
-    size: 0.92,
-    at: [-widthOf("AGENT FACTORY", 0.92) / 2, WALL, north],
+  letter(parts, SIGN.text, {
+    size: SIGN.size,
+    at: [-widthOf(SIGN.text, SIGN.size) / 2, WALL, north],
     depth: 0.2,
   });
   return parts.build();

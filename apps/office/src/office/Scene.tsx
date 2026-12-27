@@ -5,8 +5,9 @@ import { applyTheme, THEMES, type ThemeName } from "../ink/theme.ts";
 import type { Company } from "../sim/company.ts";
 import { Belt } from "./Belt.tsx";
 import { Board } from "./Board.tsx";
-import { Camera, FIELD_OF_VIEW, type Insets } from "./Camera.tsx";
+import { Camera, type Insets } from "./Camera.tsx";
 import { Clock } from "./Clock.tsx";
+import { FIELD_OF_VIEW } from "./framing.ts";
 import { Light } from "./Light.tsx";
 import { People } from "./People.tsx";
 import { screensOf } from "./pictures.ts";
@@ -36,7 +37,7 @@ export function Scene({ company, theme, personId, insets, tags, onPick }: SceneP
       dpr={[1, 2]}
       shadows={{ type: PCFShadowMap }}
       gl={{ antialias: false, powerPreference: "high-performance" }}
-      camera={{ fov: FIELD_OF_VIEW, near: 1, far: 140, position: [20, 26, 28] }}
+      camera={{ fov: FIELD_OF_VIEW, near: 1, far: 400, position: [20, 26, 28] }}
       onPointerMissed={() => onPick(null)}
     >
       <color attach="background" args={[THEMES[theme].page]} />
