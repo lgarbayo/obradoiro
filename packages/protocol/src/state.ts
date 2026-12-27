@@ -63,7 +63,8 @@ export interface Report {
   summary: string;
   submittedAt: number;
   holdUntil: number | null;
-  status: "pending" | Verdict;
+  /** `superseded`: the agent handed in a newer one before you got to this. */
+  status: "pending" | "superseded" | Verdict;
   feedback?: string;
   reviewedBy?: "you" | "ceo" | "history";
   reviewedAt?: number;
@@ -277,8 +278,13 @@ function submit(state: FactoryState, at: number, event: Of<"report.submitted">):
   const agent = state.agents[report.agentId];
   if (!agent || agent.officeId !== event.officeId || agent.managerId === null) return state;
   if (state.reports[report.id]) return state;
-  const round = (latestReport(state, agent.id)?.round ?? 0) + 1;
-  const filed = putReport(state, {
+  const last = latestReport(state, agent.id);
+  const round = (last?.round ?? 0) + 1;
+  const current =
+    last?.status === "pending"
+      ? putReport(state, { ...last, status: "superseded", holdUntil: null })
+      : state;
+  const filed = putReport(current, {
     ...report,
     officeId: event.officeId,
     round,

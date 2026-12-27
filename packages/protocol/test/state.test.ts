@@ -164,6 +164,12 @@ describe("reports", () => {
     expect(play(open, hire("a"), report("r", "a"), changes).agents.a?.status).toBe("done");
   });
 
+  test("are superseded by a newer one that arrives before the verdict", () => {
+    const state = play(open, hire("a"), report("r1", "a"), hire("a"), report("r2", "a"));
+    expect(state.reports.r1?.status).toBe("superseded");
+    expect(latestReport(state, "a")).toMatchObject({ id: "r2", status: "pending", round: 2 });
+  });
+
   test("get one verdict only", () => {
     const state = play(open, hire("a"), report("r", "a"), reviewed("r", { verdict: "approved" }));
     const late = reviewed("r", { verdict: "changes_requested", delivery: "agent" });
