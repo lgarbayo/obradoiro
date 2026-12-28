@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { connect, disconnect } from "../src/connectors/install.ts";
 import { type Home, openHome } from "../src/home.ts";
 
@@ -30,7 +30,10 @@ beforeEach(() => {
   mkdirSync(join(dir, "codex"));
   claudeFile = join(dir, "claude", "settings.json");
 });
-afterEach(() => rmSync(dir, { recursive: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true });
+});
 
 describe("connecting Claude Code", () => {
   const mine = {
@@ -110,6 +113,7 @@ test("connecting Codex writes commands that survive a space in the path", () => 
 });
 
 test("says so when the tool is not there", () => {
+  vi.stubEnv("PATH", "");
   expect(() => connect("codex", home, { dir: join(dir, "nowhere") })).toThrow("not installed");
   expect(disconnect("codex", home, { dir: join(dir, "nowhere") }).found).toBe(false);
 });

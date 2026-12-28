@@ -102,11 +102,12 @@ function Notice({ link }: { link: Link }) {
   return (
     <section className="notice">
       <h2>Nobody has come in yet</h2>
-      <p>Threads of T3 Code show up on their own. To let in Claude Code or Codex, run:</p>
       <p>
-        <code>npm start -- connect claude</code>
-        <br />
-        <code>npm start -- connect codex</code>
+        Give your agents something to do and their office opens here. To let in every tool you have
+        on this machine, run this once:
+      </p>
+      <p>
+        <code>npm start -- connect</code>
       </p>
     </section>
   );

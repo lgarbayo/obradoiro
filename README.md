@@ -26,6 +26,7 @@ Early work, built in small versions. All of these are in:
 | v0.3    | Company life: hiring, desk work, meetings, and a demo company     |
 | v0.4    | Connectors for T3 Code, Claude Code, Codex, and an open HTTP API  |
 | v0.5    | The review loop: approve or request changes from the meeting room |
+| v0.6    | One command that connects every tool on your machine              |
 
 ## Try it
 
@@ -34,10 +35,12 @@ Requires Node 22.18 or newer.
 ```sh
 npm install
 npm run build
+npm start -- connect   # finds T3 Code, Claude Code and Codex, and lets in the ones you have
 npm start
 ```
 
-It prints a link with a key. Open that one: the key lets your browser in, and nobody else.
+It prints a link with a key. Open that one: the key lets your browser in, and nobody else. Then give
+one of your agents something to do, and its office opens.
 
 To see a company at work without any agents, run `npm start -- --demo`.
 
@@ -63,27 +66,31 @@ If you would rather not check everything, click on the CEO and let them approve 
 
 ## Connect your agents
 
-**T3 Code.** Nothing to do. If it runs on the same machine, every thread that is working or has given
-work to sub-agents is an office. Agent Factory reads its database and never writes to it. What you
-say about a report goes to the thread as a message.
-
-**Claude Code and Codex.** Let them in once:
+One command lets in every tool on this machine. Run it once, with the factory open or closed:
 
 ```sh
-npm start -- connect claude
-npm start -- connect codex    # then open Codex, type /hooks and trust them
+npm start -- connect
 ```
 
-This adds hooks to your own settings (`~/.claude/settings.json` and `~/.codex/hooks.json`), next to
-whatever you have there, and keeps a copy of the file. They do nothing while the factory is closed,
-and `disconnect` takes them out again.
+It tells you what it found, and what is left for you to do. `npm start -- disconnect` undoes it. For
+only one tool, add its name: `connect claude` or `connect codex`.
+
+**T3 Code** comes in on its own. Every thread that is working or has given work to sub-agents is an
+office. Agent Factory reads its database and never writes to it. What you say about a report goes to
+the thread as a message.
+
+**Claude Code and Codex** come in through hooks. They are added to your own settings
+(`~/.claude/settings.json` and `~/.codex/hooks.json`), next to whatever you have there, and a copy of
+the file is kept. They do nothing while the factory is closed. Claude Code notices them right away,
+even in a conversation that is already open. Codex needs your word first: open a new one, and trust the
+hooks it asks you about. Until then it skips them.
 
 An agent that finishes while the office is on your screen waits up to ten minutes for your verdict, so
 your notes reach the very same agent. If you look away for more than two minutes, it goes on without
 one. Notes that come later go to the orchestrator: Claude Code wakes up to read them, and Codex gets
 them at the end of its next turn.
 
-**Anything else.** If it can make an HTTP request, it can work here:
+**Anything else** that can make an HTTP request can work here too:
 
 ```sh
 hub() {

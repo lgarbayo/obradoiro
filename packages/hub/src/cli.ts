@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { connect, disconnect, TOOLS, type Tool } from "./connectors/install.ts";
 import { followT3 } from "./connectors/t3-code.ts";
 import { playDemo } from "./demo.ts";
 import { openHome } from "./home.ts";
+import { setUp } from "./setup.ts";
 import { AlreadyOpenError, DEFAULT_PORT, start } from "./start.ts";
 
 const HELP = `
@@ -14,10 +14,9 @@ Agent Factory: your coding agents as a company you can watch.
 
 Usage
   agent-factory [options]          Open the factory and leave it running
-  agent-factory connect <tool>     Let the agents of a tool in: claude or codex
-  agent-factory disconnect <tool>  Take the hooks of a tool out again
-
-T3 Code needs no connecting.
+  agent-factory connect [tool]     Let in the agents of every tool on this machine,
+                                   or only of one: claude or codex
+  agent-factory disconnect [tool]  Undo it
 
 Options
   --demo             Watch a made-up company at work. Your own office is left alone
@@ -39,7 +38,11 @@ async function main(): Promise<void> {
   });
   if (values.help) return console.log(HELP);
   const [command, tool] = positionals;
-  if (command) return console.log(`\n${setUp(command, tool)}\n`);
+  if (command) {
+    const { text, failed } = await setUp(command, tool);
+    if (failed) process.exitCode = 1;
+    return console.log(`\n${text}\n`);
+  }
 
   // The demo gets a home of its own, which is gone when it closes.
   const demoHome = values.demo ? mkdtempSync(join(tmpdir(), "agent-factory-demo-")) : undefined;
@@ -72,33 +75,6 @@ async function main(): Promise<void> {
   };
   process.once("SIGINT", close);
   process.once("SIGTERM", close);
-}
-
-function setUp(command: string, tool = ""): string {
-  const isTool = (name: string): name is Tool => (TOOLS as readonly string[]).includes(name);
-  if (command !== "connect" && command !== "disconnect") {
-    throw new Error(`There is no "${command}" command. Try --help.`);
-  }
-  if (!isTool(tool)) throw new Error(`Say which tool to ${command}: ${TOOLS.join(" or ")}.`);
-
-  const name = { claude: "Claude Code", codex: "Codex" }[tool];
-  if (command === "disconnect") {
-    const { file, found } = disconnect(tool, openHome());
-    return found
-      ? `  ${name} is disconnected. Its hooks are gone from ${file}`
-      : `  ${name} was not connected.`;
-  }
-  const { file, backup } = connect(tool, openHome());
-  const lines = [`${name} is connected, through hooks in ${file}`];
-  if (backup) lines.push(`The file as it was before is in ${backup}`);
-  lines.push(
-    "",
-    tool === "codex"
-      ? "One step is left: open Codex, type /hooks and trust them. Codex skips them until then."
-      : "Your next message to Claude Code opens its office.",
-    "While the office is on your screen, agents that finish wait there for your verdict.",
-  );
-  return lines.map((line) => `  ${line}`.trimEnd()).join("\n");
 }
 
 main().catch((error: Error & { code?: string }) => {

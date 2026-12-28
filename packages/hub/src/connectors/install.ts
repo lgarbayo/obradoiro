@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -13,9 +14,9 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { Home } from "../home.ts";
 
-/** The tools that can be connected with hooks. */
-export const TOOLS = ["claude", "codex"] as const;
-export type Tool = (typeof TOOLS)[number];
+/** The tools that can be connected with hooks, by their command. */
+export const TOOLS = { claude: "Claude Code", codex: "Codex" } as const;
+export type Tool = keyof typeof TOOLS;
 
 export interface InstallOptions {
   /** The settings folder of the tool. */
@@ -48,9 +49,12 @@ export function connect(
   options: InstallOptions = {},
 ): { file: string; backup?: string } {
   const file = settingsFile(tool, options.dir);
-  if (!existsSync(dirname(file))) {
-    throw new Error(`There is no ${dirname(file)}, so it looks like ${tool} is not installed.`);
+  const folder = dirname(file);
+  if (!isInstalled(tool, options.dir)) {
+    throw new Error(`There is no ${tool} command and no ${folder}, so it is not installed.`);
   }
+  // The tool makes this folder itself the first time it runs, but that may be still to come.
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
   const script = join(home.dir, SCRIPT);
   copyFileSync(join(import.meta.dirname, SCRIPT), script);
 
@@ -86,6 +90,11 @@ export function disconnect(
   if (Object.keys(clean).length === 0) rmSync(realpathSync(file));
   else writeSettings(file, clean);
   return { file, found: true };
+}
+
+/** Whether a tool is on this machine. Inside an editor or an app it has a folder, but no command. */
+export function isInstalled(tool: Tool, dir?: string): boolean {
+  return onPath(tool).length > 0 || existsSync(dirname(settingsFile(tool, dir)));
 }
 
 /** Keeps the script at the version of this hub, if any tool is using it. */
@@ -197,14 +206,18 @@ function writeSettings(file: string, settings: Settings): void {
 
 /** Prefers the node on the path, which stays in place when it is updated. */
 function findNode(): string {
-  const name = process.platform === "win32" ? "node.exe" : "node";
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const file = join(dir, name);
-    if (dir && existsSync(file) && realpathSync(file) === realpathSync(process.execPath)) {
-      return file;
-    }
-  }
-  return process.execPath;
+  const current = realpathSync(process.execPath);
+  return onPath("node").find((file) => realpathSync(file) === current) ?? process.execPath;
+}
+
+/** Every place on the path where a command is. */
+function onPath(command: string): string[] {
+  const names = process.platform === "win32" ? [`${command}.exe`, `${command}.cmd`] : [command];
+  return (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((dir) => dir)
+    .flatMap((dir) => names.map((name) => join(dir, name)))
+    .filter((file) => existsSync(file));
 }
 
 function versionOf(command: string): string | undefined {

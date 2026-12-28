@@ -49,9 +49,8 @@ export async function start({
   webRoot = fileURLToPath(new URL("../../../apps/office/dist", import.meta.url)),
   ...options
 }: StartOptions = {}): Promise<Running> {
-  const running = findHub(home.dir);
-  if (running && (await answers(running.url)))
-    throw new AlreadyOpenError(linkTo(running.url, home));
+  const open = await findOpen(home);
+  if (open) throw new AlreadyOpenError(open);
 
   const hub = new Hub({ saved: loadState(home), ...options });
   hub.closeQuiet(QUIET_MS);
@@ -90,6 +89,12 @@ export async function start({
       await new Promise((resolve) => server.close(resolve));
     },
   };
+}
+
+/** The link to the office that is open right now, if there is one. */
+export async function findOpen(home: Home): Promise<string | undefined> {
+  const running = findHub(home.dir);
+  return running && (await answers(running.url)) ? linkTo(running.url, home) : undefined;
 }
 
 const linkTo = (url: string, home: Home) => `${url}/?token=${home.token}`;
