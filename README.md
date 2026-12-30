@@ -33,6 +33,7 @@ Early work, built in small versions. All of these are in:
 | v0.7    | T3 Code threads launched by another thread are its employees too  |
 | v0.8    | A name of its own: Obradoiro                                      |
 | v0.9    | A package with everything in it, ready for npm but not there yet  |
+| v0.10   | A demo that is only a web page, to try the office before anything |
 
 ## Get started
 
@@ -143,6 +144,7 @@ hub reports '{ "officeId": "shop", "report": { "id": "r1", "agentId": "a1", "sum
 npm run dev     # hub and office with live reload
 npm run check   # lint, types and tests
 npm run package # makes the package for npm, in dist
+npm run demo    # the demo for the web, in dist/demo. Any static host can serve that folder
 npm run e2e     # the whole thing in a browser, once you have run: npx playwright install chromium
 ```
 

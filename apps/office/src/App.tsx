@@ -49,13 +49,17 @@ export function App() {
   return (
     <main>
       <div className="scene">
-        <Scene
-          company={company}
-          personId={person?.id ?? null}
-          insets={insets}
-          tags={tags}
-          onPick={openFile}
-        />
+        {CAN_DRAW ? (
+          <Scene
+            company={company}
+            personId={person?.id ?? null}
+            insets={insets}
+            tags={tags}
+            onPick={openFile}
+          />
+        ) : (
+          office && <Undrawn />
+        )}
       </div>
       <Tags staff={staff} tags={tags} />
       <Letterhead office={office} state={state} link={link} waiting={waiting} onReview={review} />
@@ -65,6 +69,8 @@ export function App() {
     </main>
   );
 }
+
+const CAN_DRAW = document.createElement("canvas").getContext("webgl2") !== null;
 
 const narrow = matchMedia("(max-width: 760px)");
 const onNarrow = (listener: () => void) => {
@@ -81,6 +87,16 @@ function useInsets(fileOpen: boolean): Insets {
         ? { left: 0, right: 0, top: 70, bottom: fileOpen ? innerHeight * 0.6 : 70 }
         : { left: 264, right: fileOpen ? 440 : 0, top: 30, bottom: 0 },
     [small, fileOpen],
+  );
+}
+
+/** In the place of the drawing, so the panels go over it. */
+function Undrawn() {
+  return (
+    <section className="notice">
+      <h2>This browser cannot draw the office</h2>
+      <p>It needs WebGL 2. Everybody is on the list, and you can review their work from there.</p>
+    </section>
   );
 }
 

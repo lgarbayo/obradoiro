@@ -1,0 +1,53 @@
+/* In a corner of the drawing where there is never anything: above it on a phone, or below. */
+.about {
+  position: fixed;
+  bottom: 20px;
+  left: 284px;
+  width: 372px;
+  padding: 14px 18px 16px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.about h2 {
+  margin-bottom: 4px;
+  font: 22px / 26px var(--pixel);
+  letter-spacing: -0.5px;
+}
+
+.about .ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.about a {
+  padding: 5px 12px;
+  border: 1.5px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.about a:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .about {
+    top: 78px;
+    right: 10px;
+    bottom: auto;
+    left: 10px;
+    width: auto;
+    padding: 10px 14px 12px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+}

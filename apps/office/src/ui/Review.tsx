@@ -1,7 +1,7 @@
 import type { Agent, Office, Report, Verdict } from "@obradoiro/protocol";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { openFile } from "../view.ts";
-import { configure, send, useWorkshop } from "../workshop.ts";
+import { configure, review, useWorkshop } from "../workshop.ts";
 import { called, minutesLeft, toolOf } from "./words.ts";
 
 /** Your verdict. Always at hand while a report is waiting for it. */
@@ -33,7 +33,7 @@ export function Review({
     setSending(true);
     setComplaint(undefined);
     try {
-      await send("/api/reviews", { reportId: report.id, verdict, feedback });
+      await review(report.id, verdict, feedback);
     } catch (error) {
       setComplaint((error as Error).message);
       setSending(false);

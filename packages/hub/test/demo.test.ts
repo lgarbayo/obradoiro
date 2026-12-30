@@ -43,6 +43,10 @@ test("with everything approved, the CEO gets the next project", async () => {
   const hub = new Hub();
   hub.configure({ review: "ceo" });
   stop = playDemo(hub);
-  await vi.advanceTimersByTimeAsync(130_000);
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(employees(hub)).toHaveLength(6);
+  // It was waiting for somebody to watch.
+  hub.enter();
+  await vi.advanceTimersByTimeAsync(20_000);
   expect(employees(hub).length).toBeGreaterThan(6);
 });

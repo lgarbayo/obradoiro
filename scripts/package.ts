@@ -12,7 +12,7 @@ const DIST = join(ROOT, "dist");
 const OUT = join(DIST, "package");
 const HUB = join(ROOT, "packages", "hub", "src");
 
-rmSync(DIST, { recursive: true, force: true });
+rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
 // The page says how to open the office, and that is different here.

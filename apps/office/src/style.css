@@ -676,6 +676,15 @@ button {
   text-align: center;
 }
 
+/* Next to the list of people, and clear of whatever is at the bottom. */
+@media (min-width: 761px) {
+  .scene .notice {
+    top: 25%;
+    bottom: auto;
+    left: calc(50% + 132px);
+  }
+}
+
 .notice h2 {
   margin-bottom: 6px;
   font: 22px / 28px var(--pixel);

@@ -1,0 +1,37 @@
+import { playDemo } from "@obradoiro/hub/demo";
+import { Hub } from "@obradoiro/hub/hub";
+import { type Line, useWorkshop } from "../src/workshop.ts";
+
+/** A hub inside this page, with a company that is not real. It is gone when you leave. */
+export function inThisPage(): Line {
+  const hub = new Hub();
+
+  const show = () => {
+    const { seq, state, settings, couriers } = hub;
+    useWorkshop.setState({ link: "open", seq, state, settings, couriers });
+  };
+  const follow = () => {
+    let leave: (() => void) | undefined;
+    const onVisibility = () => {
+      leave?.();
+      leave = document.hidden ? undefined : hub.enter();
+    };
+    const unsubscribe = hub.subscribe(show);
+    const stop = playDemo(hub);
+    document.addEventListener("visibilitychange", onVisibility);
+    onVisibility();
+    show();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
+      unsubscribe();
+      leave?.();
+    };
+  };
+
+  return {
+    follow,
+    review: (reportId, verdict, feedback) => hub.review(reportId, { verdict, feedback }),
+    configure: async (change) => hub.configure(change),
+  };
+}

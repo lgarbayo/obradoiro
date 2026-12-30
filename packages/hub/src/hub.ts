@@ -1,15 +1,14 @@
-import {
-  type Agent,
-  type Delivery,
-  type Envelope,
-  emptyWorkshop,
-  type Office,
-  type Report,
-  reduce,
-  type Verdict,
-  type WorkshopEvent,
-  type WorkshopState,
+import type {
+  Agent,
+  Delivery,
+  Envelope,
+  Office,
+  Report,
+  Verdict,
+  WorkshopEvent,
+  WorkshopState,
 } from "@obradoiro/protocol";
+import { emptyWorkshop, reduce } from "@obradoiro/protocol/state";
 
 export interface Settings {
   /** Who gives the verdict on finished work: you, or the CEO without asking. */
@@ -60,7 +59,7 @@ type SubmittedReport = Extract<WorkshopEvent, { type: "report.submitted" }>["rep
 
 /**
  * Keeps the state of the workshop, tells everyone who listens when it changes, and makes agents
- * wait for your verdict when they can.
+ * wait for your verdict when they can. It also runs inside a page, for the demo on the web.
  */
 export class Hub {
   #state: WorkshopState;
@@ -74,7 +73,7 @@ export class Hub {
   readonly #holds = new Map<string, (decision: Decision | null) => void>();
   readonly #reviewing = new Set<string>();
   #viewers = 0;
-  #graceTimer: NodeJS.Timeout | undefined;
+  #graceTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor({
     saved,

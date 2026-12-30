@@ -297,6 +297,8 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
       await Promise.all(project.jobs.map((job, i) => doJob(`demo-${turn}-${i}`, job)));
       tell({ type: "agent.status", officeId: OFFICE, agentId: CEO, status: "idle" });
       await wait(BETWEEN_PROJECTS);
+      // Nobody has to be busy for an empty room.
+      while (hub.viewers === 0) await wait(1);
     }
   };
 

@@ -1,5 +1,5 @@
-import type { Envelope } from "@obradoiro/protocol";
-import { emptyWorkshop, reduce, type WorkshopState } from "@obradoiro/protocol/state";
+import type { Verdict } from "@obradoiro/protocol";
+import { emptyWorkshop, type WorkshopState } from "@obradoiro/protocol/state";
 import { create } from "zustand";
 
 /**
@@ -32,87 +32,32 @@ export const useWorkshop = create<Workshop>(() => ({
   couriers: [],
 }));
 
-const RETRY_MS = 2500;
-
-/**
- * Follows the hub until the returned function is called. It also tells the hub whether this page
- * is on the screen, because agents only wait for you then.
- */
-export function follow(): () => void {
-  let source: EventSource;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let over = false;
-
-  const again = (ms = RETRY_MS) => {
-    source.close();
-    clearTimeout(timer);
-    if (!over) timer = setTimeout(open, ms);
-  };
-  const onVisibility = () => again(0);
-
-  const open = () => {
-    source = new EventSource(document.hidden ? "/api/stream" : "/api/stream?watching");
-    source.addEventListener("snapshot", ({ data }) => {
-      useWorkshop.setState({ ...JSON.parse(data), link: "open" });
-    });
-    source.addEventListener("change", ({ data }) => {
-      const envelope: Envelope = JSON.parse(data);
-      const { seq, state } = useWorkshop.getState();
-      // Something got lost on the way. A new snapshot puts everything right.
-      if (envelope.seq !== seq + 1) return again();
-      useWorkshop.setState({ seq: envelope.seq, state: reduce(state, envelope) });
-    });
-    source.addEventListener("settings", ({ data }) => {
-      useWorkshop.setState({ settings: JSON.parse(data) });
-    });
-    source.onerror = async () => {
-      again();
-      const link = (await isLocked()) ? "locked" : "lost";
-      if (!over) useWorkshop.setState({ link });
-    };
-  };
-
-  open();
-  document.addEventListener("visibilitychange", onVisibility);
-  return () => {
-    over = true;
-    document.removeEventListener("visibilitychange", onVisibility);
-    clearTimeout(timer);
-    source.close();
-  };
+/** The way to a hub. Whatever is asked of it throws with a message that can be shown. */
+export interface Line {
+  /** Keeps the workshop up to date until the returned function is called. */
+  follow(): () => void;
+  review(reportId: string, verdict: Verdict, feedback?: string): Promise<unknown>;
+  configure(change: Partial<Settings>): Promise<unknown>;
 }
 
-async function isLocked(): Promise<boolean> {
-  try {
-    return (await fetch("/api/state")).status === 401;
-  } catch {
-    return false;
-  }
+let line: Line;
+
+/** Chooses the hub this page belongs to, before anything is drawn. */
+export function connect(to: Line): void {
+  line = to;
 }
 
-/** Sends something to the hub. Throws with a message that can be shown. */
-export async function send(path: string, body: unknown): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("The hub does not answer. Is it still running?");
-  }
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error ?? `The hub said ${response.status}.`);
-  return answer;
-}
+export const follow = () => line.follow();
+
+/** Your verdict on a report. */
+export const review: Line["review"] = (...verdict) => line.review(...verdict);
 
 /** Changes the settings. It shows at once, and goes back to how it was if the hub says no. */
 export async function configure(change: Partial<Settings>): Promise<void> {
   const { settings } = useWorkshop.getState();
   useWorkshop.setState({ settings: { ...settings, ...change } });
   try {
-    await send("/api/settings", change);
+    await line.configure(change);
   } catch (error) {
     useWorkshop.setState({ settings });
     throw error;
