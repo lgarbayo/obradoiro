@@ -89,7 +89,10 @@ function Notice({ link }: { link: Link }) {
   if (link === "opening") return null;
   if (link !== "open") {
     const [title, text] = {
-      lost: ["The factory is closed", "Start it with npm start. This page opens by itself."],
+      lost: [
+        "The factory is closed",
+        "Run npm start in the folder of Agent Factory. This page opens by itself.",
+      ],
       locked: ["This door is locked", "Open the link that Agent Factory printed when it started."],
     }[link];
     return (
@@ -103,8 +106,8 @@ function Notice({ link }: { link: Link }) {
     <section className="notice">
       <h2>Nobody has come in yet</h2>
       <p>
-        Give your agents something to do and their office opens here. To let in every tool you have
-        on this machine, run this once:
+        Talk to your agents as always, in any of your projects, and their office opens here. If you
+        have not connected your tools yet, run this in the folder of Agent Factory:
       </p>
       <p>
         <code>npm start -- connect</code>

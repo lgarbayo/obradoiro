@@ -47,6 +47,7 @@ test("one command connects everything there is, and another undoes it", async ()
   expect(connected.text).toMatch(/Claude Code +Connected/);
   expect(connected.text).toMatch(/Codex +One step left: open a new Codex/);
   expect(connected.text).toContain(at(".codex", "hooks.json.before-agent-factory"));
+  expect(connected.text).toContain("This goes for all your projects");
   expect(connected.text).toContain("Now open the office: npm start");
   expect(read(".claude", "settings.json")).toContain("asyncRewake");
   expect(read(".codex", "hooks.json")).toContain(at(".agent-factory", "hook.mjs"));
@@ -64,6 +65,7 @@ test("what is not there is left alone", async () => {
   expect(code).toBe(0);
   expect(text.match(/Not on this machine/g)).toHaveLength(3);
   expect(text).toContain("over HTTP");
+  expect(text).not.toContain("all your projects");
   expect(existsSync(at(".claude"))).toBe(false);
   expect(existsSync(at(".codex"))).toBe(false);
 

@@ -14,8 +14,8 @@ Agent Factory: your coding agents as a company you can watch.
 
 Usage
   agent-factory [options]          Open the factory and leave it running
-  agent-factory connect [tool]     Let in the agents of every tool on this machine,
-                                   or only of one: claude or codex
+  agent-factory connect [tool]     Connect every tool on this machine, or only one:
+                                   claude or codex
   agent-factory disconnect [tool]  Undo it
 
 Options
@@ -65,6 +65,12 @@ async function main(): Promise<void> {
     console.log(
       "  only for your own devices, use --host with an address of your private network.\n",
     );
+  }
+  if (!values.demo) {
+    console.log(
+      "  Leave this running and work in your own projects as always. Your agents show up",
+    );
+    console.log("  on that page by themselves.\n");
   }
   console.log("  Whoever has a link can come in. Press Ctrl+C to close.\n");
 

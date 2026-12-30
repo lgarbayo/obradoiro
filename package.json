@@ -12,6 +12,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "setup": "npm install --no-audit --no-fund && npm run build --silent --workspace @agent-factory/office -- --logLevel warn && npm start --silent -- connect",
     "dev": "node scripts/dev.ts",
     "build": "npm run build --workspace @agent-factory/office",
     "start": "node packages/hub/src/cli.ts",

@@ -59,20 +59,30 @@ export async function setUp(
   }
 
   const lines = layOut(rows);
-  if (isConnecting && done.length) {
-    lines.push(
-      "",
-      "While the office is on your screen, agents that finish wait there for your verdict.",
-      `To undo this: npm start -- disconnect${only ? ` ${only}` : ""}`,
-    );
-  }
   if (isConnecting && (done.length || hasT3)) {
-    const link = await findOpen(home);
-    lines.push("", link ? `The office is open: ${link}` : "Now open the office: npm start");
+    lines.push(...(await advice(home, done.length > 0, only)));
   } else if (isConnecting && !failed) {
     lines.push("", "Anything else can come in over HTTP. The README has an example.");
   }
   return { text: lines.map((line) => `  ${line}`.trimEnd()).join("\n"), failed };
+}
+
+/** What to know, and to do next, once something is connected. */
+async function advice(home: Home, hasHooks: boolean, only = ""): Promise<string[]> {
+  const link = await findOpen(home);
+  const aboutHooks = [
+    "",
+    "While the office is on your screen, agents that finish wait there for your verdict.",
+    `To undo this: npm start -- disconnect ${only}`,
+  ];
+  return [
+    "",
+    "This goes for all your projects, and there is nothing to add to them. Work where you always",
+    "do, and every conversation with an agent gets an office.",
+    ...(hasHooks ? aboutHooks : []),
+    "",
+    link ? `The office is open: ${link}` : "Now open the office: npm start",
+  ];
 }
 
 function change(command: Command, tool: Tool, home: Home): string[] {
