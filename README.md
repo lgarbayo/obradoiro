@@ -26,21 +26,38 @@ Early work, built in small versions. All of these are in:
 | v0.3    | Company life: hiring, desk work, meetings, and a demo company     |
 | v0.4    | Connectors for T3 Code, Claude Code, Codex, and an open HTTP API  |
 | v0.5    | The review loop: approve or request changes from the meeting room |
-| v0.6    | One command that connects every tool on your machine              |
+| v0.6    | A setup in one command, which connects every tool on your machine |
 
-## Try it
+## Get started
 
-Requires Node 22.18 or newer.
+Agent Factory is an app of its own. You need it once on your computer, however many projects you have,
+and there is nothing to add to any of them.
+
+**1. Set it up, once.** On the computer where your agents run, with Node 22.18 or newer:
 
 ```sh
-npm install
-npm run build
-npm start -- connect   # finds T3 Code, Claude Code and Codex, and lets in the ones you have
+git clone https://github.com/lgarbayo/agent-factory.git
+cd agent-factory
+npm run setup
+```
+
+It finds T3 Code, Claude Code and Codex, connects the ones you have, and tells you if there is anything
+left to do. For Claude Code and Codex that means [adding hooks to your settings](#connect-your-agents).
+
+**2. Open the office, whenever you want to watch.** In that same folder:
+
+```sh
 npm start
 ```
 
-It prints a link with a key. Open that one: the key lets your browser in, and nobody else. Then give
-one of your agents something to do, and its office opens.
+Leave it running and open the link it prints. The link has a key that lets your browser in, and nobody
+else.
+
+**3. Work as always.** Go back to your own projects and talk to your agents where you always do. Every
+conversation gets an office by itself: the agent you talk to is the CEO, and the sub-agents it launches
+are its employees. To see somebody get hired right away, ask for this in any of them:
+
+> Use a sub-agent to count the files in this folder.
 
 To see a company at work without any agents, run `npm start -- --demo`.
 
@@ -66,14 +83,15 @@ If you would rather not check everything, click on the CEO and let them approve 
 
 ## Connect your agents
 
-One command lets in every tool on this machine. Run it once, with the factory open or closed:
+The setup connects every tool it finds on the machine. If you install another one later, run just that
+part again, with the factory open or closed:
 
 ```sh
 npm start -- connect
 ```
 
-It tells you what it found, and what is left for you to do. `npm start -- disconnect` undoes it. For
-only one tool, add its name: `connect claude` or `connect codex`.
+`npm start -- disconnect` undoes it. For only one tool, add its name: `connect claude` or
+`connect codex`.
 
 **T3 Code** comes in on its own. Every thread that is working or has given work to sub-agents is an
 office. Agent Factory reads its database and never writes to it. What you say about a report goes to
