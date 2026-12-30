@@ -12,6 +12,8 @@ const DIST = join(ROOT, "dist");
 const OUT = join(DIST, "package");
 const HUB = join(ROOT, "packages", "hub", "src");
 const REPOSITORY = "https://github.com/lgarbayo/obradoiro";
+/** The repository cannot be called the same: in there, `npx obradoiro` would look no further. */
+const NAME = "obradoiro";
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -44,7 +46,7 @@ copyFileSync(join(HUB, "bin.mjs"), join(OUT, "bin.mjs"));
 copyFileSync(join(HUB, "connectors", "hook.mjs"), join(OUT, "hook.mjs"));
 copyFileSync(join(ROOT, "LICENSE"), join(OUT, "LICENSE"));
 
-const { name, version, description, license } = JSON.parse(
+const { version, description, license } = JSON.parse(
   readFileSync(join(ROOT, "package.json"), "utf8"),
 );
 // Away from the repository, its links have to say where it is.
@@ -55,7 +57,7 @@ const readme = readFileSync(join(ROOT, "README.md"), "utf8").replace(
 );
 writeFileSync(join(OUT, "README.md"), readme);
 const manifest = {
-  name,
+  name: NAME,
   version,
   license,
   description,
@@ -73,5 +75,5 @@ execFileSync("npm", ["pack", "--silent", "--pack-destination", DIST], {
   cwd: OUT,
   shell: process.platform === "win32",
 });
-const file = `${name}-${version}.tgz`;
+const file = `${NAME}-${version}.tgz`;
 console.log(`dist/${file}, ${Math.round(statSync(join(DIST, file)).size / 1024)} KB`);
