@@ -150,3 +150,8 @@ npm run e2e     # the whole thing in a browser, once you have run: npx playwrigh
 
 Commits use [Conventional Commits](https://www.conventionalcommits.org) with the version being worked
 on as the scope, for example `feat(v0.2): draw the meeting room`. A git hook checks it.
+
+## License
+
+[MIT](LICENSE). The font of the titles is [Departure Mono](https://departuremono.com), under the SIL
+Open Font License.
