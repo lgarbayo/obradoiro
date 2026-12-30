@@ -1,6 +1,6 @@
 {
   "name": "obradoiro",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "description": "The workshop where your coding agents work: a live 3D office where the orchestrator is the CEO and every agent it launches is an employee.",

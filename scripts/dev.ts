@@ -1,11 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { followT3, openHome, playDemo, start } from "@obradoiro/hub";
 import { createServer } from "vite";
 
 /** The hub and the office with live reload, in one process. Takes `--demo` too. */
-const home = openHome();
+const isDemo = process.argv.includes("--demo");
+const demoHome = isDemo ? mkdtempSync(join(tmpdir(), "obradoiro-demo-")) : undefined;
+if (demoHome) process.once("exit", () => rmSync(demoHome, { recursive: true, force: true }));
+const home = openHome(demoHome);
 const workshop = await start({ home, port: 4518 });
-if (process.argv.includes("--demo")) playDemo(workshop.hub);
+if (isDemo) playDemo(workshop.hub);
 else await followT3(workshop.hub);
 const office = await createServer({
   root: fileURLToPath(new URL("../apps/office", import.meta.url)),

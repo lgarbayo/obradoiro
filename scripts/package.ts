@@ -11,6 +11,7 @@ const ROOT = join(import.meta.dirname, "..");
 const DIST = join(ROOT, "dist");
 const OUT = join(DIST, "package");
 const HUB = join(ROOT, "packages", "hub", "src");
+const REPOSITORY = "https://github.com/lgarbayo/obradoiro";
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -41,21 +42,27 @@ await build({
 });
 copyFileSync(join(HUB, "bin.mjs"), join(OUT, "bin.mjs"));
 copyFileSync(join(HUB, "connectors", "hook.mjs"), join(OUT, "hook.mjs"));
-for (const file of ["README.md", "LICENSE"]) copyFileSync(join(ROOT, file), join(OUT, file));
+copyFileSync(join(ROOT, "LICENSE"), join(OUT, "LICENSE"));
 
 const { name, version, description, license } = JSON.parse(
   readFileSync(join(ROOT, "package.json"), "utf8"),
 );
+// Away from the repository, its links have to say where it is.
+const readme = readFileSync(join(ROOT, "README.md"), "utf8").replace(
+  /(!?)\[([^\]]*)\]\((?!https?:|#)([^)]+)\)/g,
+  (_, mark, text, path) =>
+    `${mark}[${text}](${REPOSITORY}/${mark ? "raw" : "blob"}/v${version}/${path})`,
+);
+writeFileSync(join(OUT, "README.md"), readme);
 const manifest = {
   name,
   version,
-  // Nobody can publish it by accident. This goes away on the day of v1.0.
-  private: true,
   license,
   description,
   keywords: ["agents", "claude-code", "codex", "t3-code", "orchestrator", "3d", "office"],
   homepage: "https://obradoiro.lgarbayo.com",
-  repository: { type: "git", url: "git+https://github.com/lgarbayo/obradoiro.git" },
+  bugs: `${REPOSITORY}/issues`,
+  repository: { type: "git", url: `git+${REPOSITORY}.git` },
   type: "module",
   bin: { obradoiro: "bin.mjs" },
   engines: { node: ">=22.13" },

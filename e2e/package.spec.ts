@@ -27,6 +27,10 @@ test("the package works without the repository", async ({ page }) => {
   // It brings everything with it, so there is nothing to download.
   execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund", packed], { cwd: dir });
 
+  // On npm there is no repository next to it.
+  const readme = readFileSync(join(dir, "node_modules", "obradoiro", "README.md"), "utf8");
+  expect(readme.match(/\]\((?!https:|#)[^)]*\)/g)).toBeNull();
+
   const env = {
     HOME: dir,
     USERPROFILE: dir,

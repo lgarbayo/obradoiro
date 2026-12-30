@@ -1,6 +1,7 @@
 # Obradoiro
 
-The workshop where your coding agents work.
+The workshop where your coding agents work. **[See one in your browser](https://obradoiro.lgarbayo.com)**,
+with a made-up company and nothing to install.
 
 ![An office drawn in ink. Three employees are at their desks, one is resting on the sofa and a new one is coming out of the hiring machine. The CEO is in the meeting room with somebody who has finished, and the next one waits outside.](.github/media/office.png)
 
@@ -19,7 +20,7 @@ _Obradoiro_ is the Galician word for the workshop of a craftsperson. Say it _oh-
 
 ## Status
 
-Early work, built in small versions. All of these are in:
+Built in small versions. All of these are in:
 
 | Version | What it adds                                                      |
 | ------- | ----------------------------------------------------------------- |
@@ -32,29 +33,28 @@ Early work, built in small versions. All of these are in:
 | v0.6    | A setup in one command, which connects every tool on your machine |
 | v0.7    | T3 Code threads launched by another thread are its employees too  |
 | v0.8    | A name of its own: Obradoiro                                      |
-| v0.9    | A package with everything in it, ready for npm but not there yet  |
+| v0.9    | A package with everything in it, ready for npm                    |
 | v0.10   | A demo that is only a web page, to try the office before anything |
+| v1.0    | Open to everybody: public code, on npm, and the demo on the web   |
 
 ## Get started
 
 Obradoiro is an app of its own. You need it once on your computer, however many projects you have,
 and there is nothing to add to any of them.
 
-**1. Set it up, once.** On the computer where your agents run, with Node 22.18 or newer:
+**1. Set it up, once.** On the computer where your agents run, with Node 22.13 or newer, in any folder:
 
 ```sh
-git clone https://github.com/lgarbayo/obradoiro.git
-cd obradoiro
-npm run setup
+npx obradoiro connect
 ```
 
 It finds T3 Code, Claude Code and Codex, connects the ones you have, and tells you if there is anything
 left to do. For Claude Code and Codex that means [adding hooks to your settings](#connect-your-agents).
 
-**2. Open the office, whenever you want to watch.** In that same folder:
+**2. Open the office, whenever you want to watch.** Also in any folder:
 
 ```sh
-npm start
+npx obradoiro
 ```
 
 Leave it running and open the link it prints. The link has a key that lets your browser in, and nobody
@@ -66,14 +66,16 @@ its employees. To see somebody get hired right away, ask for this in any of them
 
 > Use a sub-agent to count the files in this folder.
 
-To see a company at work without any agents, run `npm start -- --demo`.
+To see a company at work without any agents, run `npx obradoiro --demo`.
 
 Only this machine can open it. To come in from your phone or another computer, say which address to
 listen on: the one this machine has on your private network, Tailscale for example.
 
 ```sh
-npm start -- --host 100.101.102.103
+npx obradoiro --host 100.101.102.103
 ```
+
+There is nothing to update: `npx` brings the newest version each time.
 
 ## Review the work
 
@@ -94,10 +96,10 @@ The setup connects every tool it finds on the machine. If you install another on
 part again, with the office open or closed:
 
 ```sh
-npm start -- connect
+npx obradoiro connect
 ```
 
-`npm start -- disconnect` undoes it. For only one tool, add its name: `connect claude` or
+`npx obradoiro disconnect` undoes it. For only one tool, add its name: `connect claude` or
 `connect codex`.
 
 **T3 Code** comes in on its own. Every thread you open is an office while it is working or has given
@@ -138,18 +140,11 @@ hub reports '{ "officeId": "shop", "report": { "id": "r1", "agentId": "a1", "sum
 
 [`events.ts`](packages/protocol/src/events.ts) has every event there is.
 
-## Development
+## Contributing
 
-```sh
-npm run dev     # hub and office with live reload
-npm run check   # lint, types and tests
-npm run package # makes the package for npm, in dist
-npm run demo    # the demo for the web, in dist/demo. Any static host can serve that folder
-npm run e2e     # the whole thing in a browser, once you have run: npx playwright install chromium
-```
-
-Commits use [Conventional Commits](https://www.conventionalcommits.org) with the version being worked
-on as the scope, for example `feat(v0.2): draw the meeting room`. A git hook checks it.
+Ideas, bugs and connectors for other tools are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to
+run it from the code and where everything is. If you find a security problem, follow
+[SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 
