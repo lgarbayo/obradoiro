@@ -1,10 +1,10 @@
 import type { AddressInfo } from "node:net";
-import { fileURLToPath } from "node:url";
 import { FrontDesk, hookCall } from "./connectors/hooks.ts";
 import { refreshHook } from "./connectors/install.ts";
 import { announceHub, findHub, type Home, keepSaved, loadState, openHome } from "./home.ts";
 import { Hub, type HubOptions } from "./hub.ts";
 import { addressesOf, isEverywhere, isPublic } from "./network.ts";
+import { OFFICE_DIR } from "./place.ts";
 import { createServer, parse, type Route } from "./server.ts";
 
 export const DEFAULT_PORT = 4517;
@@ -46,7 +46,7 @@ export async function start({
   port = DEFAULT_PORT,
   host = "127.0.0.1",
   home = openHome(),
-  webRoot = fileURLToPath(new URL("../../../apps/office/dist", import.meta.url)),
+  webRoot = OFFICE_DIR,
   ...options
 }: StartOptions = {}): Promise<Running> {
   const open = await findOpen(home);

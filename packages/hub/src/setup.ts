@@ -1,6 +1,7 @@
 import { connect, disconnect, isInstalled, TOOLS, type Tool } from "./connectors/install.ts";
 import { findT3 } from "./connectors/t3-code.ts";
 import { type Home, openHome } from "./home.ts";
+import { command as typed } from "./place.ts";
 import { findOpen } from "./start.ts";
 
 type Command = "connect" | "disconnect";
@@ -73,7 +74,7 @@ async function advice(home: Home, hasHooks: boolean, only = ""): Promise<string[
   const aboutHooks = [
     "",
     "While the office is on your screen, agents that finish wait there for your verdict.",
-    `To undo this: npm start -- disconnect ${only}`,
+    `To undo this: ${typed(`disconnect ${only}`)}`,
   ];
   return [
     "",
@@ -81,7 +82,7 @@ async function advice(home: Home, hasHooks: boolean, only = ""): Promise<string[
     "do, and every conversation with an agent gets an office.",
     ...(hasHooks ? aboutHooks : []),
     "",
-    link ? `The office is open: ${link}` : "Now open the office: npm start",
+    link ? `The office is open: ${link}` : `Now open the office: ${typed()}`,
   ];
 }
 

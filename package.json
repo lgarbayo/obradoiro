@@ -1,6 +1,6 @@
 {
   "name": "obradoiro",
-  "version": "0.0.0",
+  "version": "0.9.0",
   "private": true,
   "description": "The workshop where your coding agents work: a live 3D office where the orchestrator is the CEO and every agent it launches is an employee.",
   "type": "module",
@@ -15,6 +15,7 @@
     "setup": "npm install --no-audit --no-fund && npm run build --silent --workspace @obradoiro/office -- --logLevel warn && npm start --silent -- connect",
     "dev": "node scripts/dev.ts",
     "build": "npm run build --workspace @obradoiro/office",
+    "package": "node scripts/package.ts",
     "start": "node packages/hub/src/cli.ts",
     "lint": "biome check .",
     "format": "biome check --write .",

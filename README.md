@@ -32,6 +32,7 @@ Early work, built in small versions. All of these are in:
 | v0.6    | A setup in one command, which connects every tool on your machine |
 | v0.7    | T3 Code threads launched by another thread are its employees too  |
 | v0.8    | A name of its own: Obradoiro                                      |
+| v0.9    | A package with everything in it, ready for npm but not there yet  |
 
 ## Get started
 
@@ -141,6 +142,7 @@ hub reports '{ "officeId": "shop", "report": { "id": "r1", "agentId": "a1", "sum
 ```sh
 npm run dev     # hub and office with live reload
 npm run check   # lint, types and tests
+npm run package # makes the package for npm, in dist
 npm run e2e     # the whole thing in a browser, once you have run: npx playwright install chromium
 ```
 

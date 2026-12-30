@@ -84,6 +84,10 @@ function useInsets(fileOpen: boolean): Insets {
   );
 }
 
+/** People who install the package have no folder to go to, and type something else. */
+const { VITE_COMMAND: PACKAGE } = import.meta.env;
+const PLACE = PACKAGE ? "in a terminal" : "in the folder of Obradoiro";
+
 /** What to show when there is no company to look at. */
 function Notice({ link }: { link: Link }) {
   if (link === "opening") return null;
@@ -91,7 +95,7 @@ function Notice({ link }: { link: Link }) {
     const [title, text] = {
       lost: [
         "The office is closed",
-        "Run npm start in the folder of Obradoiro. This page opens by itself.",
+        `Run ${PACKAGE ?? "npm start"} ${PLACE}. This page opens by itself.`,
       ],
       locked: ["This door is locked", "Open the link that Obradoiro printed when it started."],
     }[link];
@@ -107,10 +111,10 @@ function Notice({ link }: { link: Link }) {
       <h2>Nobody has come in yet</h2>
       <p>
         Talk to your agents as always, in any of your projects, and their office opens here. If you
-        have not connected your tools yet, run this in the folder of Obradoiro:
+        have not connected your tools yet, run this {PLACE}:
       </p>
       <p>
-        <code>npm start -- connect</code>
+        <code>{PACKAGE ?? "npm start --"} connect</code>
       </p>
     </section>
   );

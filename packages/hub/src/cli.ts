@@ -6,23 +6,30 @@ import { parseArgs } from "node:util";
 import { followT3 } from "./connectors/t3-code.ts";
 import { playDemo } from "./demo.ts";
 import { openHome } from "./home.ts";
+import { command as typed, version } from "./place.ts";
 import { setUp } from "./setup.ts";
 import { AlreadyOpenError, DEFAULT_PORT, start } from "./start.ts";
+
+/** One line of the help, as wide as the longest. */
+function usage(args?: string): string {
+  return (args ? typed(args) : "").padEnd(typed("disconnect [tool]").length);
+}
 
 const HELP = `
 Obradoiro: the workshop where your coding agents work.
 
 Usage
-  obradoiro [options]          Open the office and leave it running
-  obradoiro connect [tool]     Connect every tool on this machine, or only one:
-                               claude or codex
-  obradoiro disconnect [tool]  Undo it
+  ${usage("[options]")}  Open the office and leave it running
+  ${usage("connect [tool]")}  Connect every tool on this machine, or only one:
+  ${usage()}  claude or codex
+  ${usage("disconnect [tool]")}  Undo it
 
 Options
   --demo             Watch a made-up company at work. Your own office is left alone
   --port <number>    Port to listen on (default ${DEFAULT_PORT})
   --host <address>   Address to listen on (default 127.0.0.1, only this machine).
                      To open it from other devices, the one it has on your private network
+  --version          Say which version this is
   --help             Show this help
 `;
 
@@ -33,10 +40,12 @@ async function main(): Promise<void> {
       demo: { type: "boolean" },
       port: { type: "string" },
       host: { type: "string" },
+      version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return console.log(HELP);
+  if (values.version) return console.log(version());
   const [command, tool] = positionals;
   if (command) {
     const { text, failed } = await setUp(command, tool);
