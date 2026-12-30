@@ -43,6 +43,9 @@ export function whatBecameOf({ status, reviewedBy }: Report): string {
   return status === "approved" ? "You approved this" : "You asked for changes";
 }
 
+/** Somebody in the middle of a sentence. */
+export const called = ({ number, name }: Agent) => (number === 0 ? "the CEO" : `“${name}”`);
+
 export function minutesLeft(ms: number): string {
   const minutes = Math.ceil(ms / 60_000);
   return minutes <= 1 ? "less than a minute" : `${minutes} minutes`;

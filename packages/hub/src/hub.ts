@@ -229,7 +229,7 @@ export class Hub {
         if (courier) delivery = await courier({ office, agent, report, feedback });
       } catch (cause) {
         const why = cause instanceof Error ? cause.message : String(cause);
-        throw new ReviewError("undelivered", `Your notes did not reach the CEO. ${why}`, { cause });
+        throw new ReviewError("undelivered", `Your notes were not delivered. ${why}`, { cause });
       } finally {
         this.#reviewing.delete(reportId);
       }

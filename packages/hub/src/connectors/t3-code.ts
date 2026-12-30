@@ -3,14 +3,14 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Activity } from "@agent-factory/protocol";
+import { type Activity, carrierOf, type FactoryEvent, latestReport } from "@agent-factory/protocol";
 import type { Courier, Hub } from "../hub.ts";
 import { describeCommand, describeTool, hostOf, short } from "./describe.ts";
-import { notesForCeo } from "./notes.ts";
+import { notesForAgent, notesForCeo } from "./notes.ts";
 
 /**
  * T3 Code keeps its threads in a SQLite file. This reads it, and never writes to it: every thread
- * that gives work to sub-agents is an office, and each sub-agent an employee.
+ * that gives out work is an office. Its employees are its sub-agents and the threads it launches.
  *
  * It is not a public format, so everything here has to survive a table that has changed.
  */
@@ -23,6 +23,9 @@ const TABLE = "orchestration_v2_projection_";
 
 const PREFIX = "t3:";
 export const officeOfThread = (threadId: string) => `${PREFIX}${threadId}`;
+const LAUNCHED = "t3-thread:";
+/** A thread that was launched by another one works for it. */
+export const agentOfThread = (threadId: string) => `${LAUNCHED}${threadId}`;
 /** The id that a tool gives to a sub-agent, shared with the connector for its hooks. */
 export const agentIdOf = (provider: string, nativeId: string) =>
   `${provider === "claudeAgent" ? "claude" : provider}:${nativeId}`;
@@ -36,6 +39,18 @@ interface ThreadRow {
   provider: string;
   model: string | null;
   run: string | null;
+  createdAt: string | null;
+  settledAt: string | null;
+  hasHelpers: number;
+  /** The thread that launched this one, if you did not. */
+  launcher: string | null;
+}
+
+interface RunRow {
+  id: string;
+  status: string;
+  startedBy: string | null;
+  completedAt: string | null;
 }
 
 interface HelperRow {
@@ -108,6 +123,24 @@ export async function followT3(
   };
 }
 
+const RELATION = "json_extract(t.payload_json, '$.lineage.relationshipToParent')";
+/** Only the first message says who launched a thread. Later ones can come from anywhere. */
+const THREADS = `select t.thread_id as id, t.title, p.title as project,
+    t.default_provider as provider, t.created_at as createdAt,
+    json_extract(t.payload_json, '$.modelSelection.model') as model,
+    json_extract(t.payload_json, '$.settledAt') as settledAt,
+    exists (select 1 from ${TABLE}subagents s where s.thread_id = t.thread_id) as hasHelpers,
+    case when json_extract(t.payload_json, '$.createdBy') = 'agent' then
+      (select json_extract(m.payload_json, '$.senderThreadId') from ${TABLE}messages m
+        where m.thread_id = t.thread_id and m.role = 'user'
+        order by m.created_at, m.message_id limit 1)
+    end as launcher,
+    (select r.status from ${TABLE}runs r
+      where r.thread_id = t.thread_id order by r.ordinal desc limit 1) as run
+  from ${TABLE}threads t
+  left join projection_projects p on p.project_id = t.project_id
+  where t.archived_at is null and t.deleted_at is null`;
+
 /** Compares what T3 Code says now with the last time, and tells the hub what is new. */
 export class T3Reader {
   readonly #hub: Hub;
@@ -115,6 +148,8 @@ export class T3Reader {
   readonly #now: () => number;
   /** What was seen the last time, by agent id. */
   readonly #seen = new Map<string, { state: State; itemId?: string }>();
+  /** The threads that each thread has launched. */
+  #launched = new Map<string, ThreadRow[]>();
   #version: unknown;
   #lookedAt = 0;
 
@@ -134,33 +169,64 @@ export class T3Reader {
     const now = this.#now();
     if (version === this.#version && now - this.#lookedAt < 60_000) return;
 
-    const threads = this.#threads(new Date(now - RECENT_MS).toISOString());
+    const threads = this.#companies(new Date(now - RECENT_MS).toISOString());
     for (const thread of threads) this.#visit(thread);
     this.#closeAllBut(new Set(threads.map(({ id }) => officeOfThread(id))));
     this.#version = version;
     this.#lookedAt = now;
   }
 
-  #threads(since: string): ThreadRow[] {
+  /** The threads that run a company, and who has launched whom. */
+  #companies(since: string): ThreadRow[] {
+    const threads = new Map(this.#recent(since).map((thread) => [thread.id, thread]));
+    const companies = new Map<ThreadRow, ThreadRow[]>();
+    const launched = new Map<string, Set<ThreadRow>>();
+    for (const thread of [...threads.values()]) {
+      const chain = [thread];
+      for (;;) {
+        const [top] = chain;
+        const boss = top && this.#launcherOf(top, threads);
+        if (!top?.launcher || !boss) break;
+        launched.set(top.launcher, (launched.get(top.launcher) ?? new Set()).add(top));
+        chain.unshift(boss);
+      }
+      const [home = thread] = chain;
+      companies.set(home, [...(companies.get(home) ?? []), thread]);
+    }
+    this.#launched = new Map([...launched].map(([id, all]) => [id, [...all].sort(byAge)]));
+
+    const isOpen = ([home, everybody]: [ThreadRow, ThreadRow[]]) =>
+      everybody.some(({ run }) => ceoState(run) !== "idle") ||
+      (!home.settledAt && (home.hasHelpers > 0 || everybody.some((thread) => thread !== home)));
+    return [...companies].filter(isOpen).map(([home]) => home);
+  }
+
+  /** Threads that are working, or that something has happened in lately. */
+  #recent(since: string): ThreadRow[] {
     return this.#all<ThreadRow>(
-      `select t.thread_id as id, t.title, p.title as project, t.default_provider as provider,
-        json_extract(t.payload_json, '$.modelSelection.model') as model,
-        (select r.status from ${TABLE}runs r
-          where r.thread_id = t.thread_id order by r.ordinal desc limit 1) as run
-      from ${TABLE}threads t
-      left join projection_projects p on p.project_id = t.project_id
-      where t.archived_at is null and t.deleted_at is null
-        and coalesce(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
-        and (
-          run in ('queued', 'preparing', 'starting', 'running', 'waiting')
-          or (
-            t.updated_at > ?
-            and json_extract(t.payload_json, '$.settledAt') is null
-            and exists (select 1 from ${TABLE}subagents s where s.thread_id = t.thread_id)
-          )
-        )`,
+      `${THREADS} and coalesce(${RELATION}, '') <> 'subagent' and (
+        run in ('queued', 'preparing', 'starting', 'running', 'waiting') or t.updated_at > ?
+      )`,
       since,
     );
+  }
+
+  /** The thread that launched this one. When a sub-agent did it, the thread that it works for. */
+  #launcherOf(thread: ThreadRow, threads: Map<string, ThreadRow>): ThreadRow | undefined {
+    if (!thread.launcher) return undefined;
+    const [row] = this.#all<{ id: string }>(
+      `select case when ${RELATION} = 'subagent'
+        then json_extract(t.payload_json, '$.lineage.rootThreadId') else t.thread_id end as id
+      from ${TABLE}threads t where t.thread_id = ?`,
+      thread.launcher,
+    );
+    if (!row?.id) return undefined;
+    const boss =
+      threads.get(row.id) ?? this.#all<ThreadRow>(`${THREADS} and t.thread_id = ?`, row.id)[0];
+    // It was there first. This also keeps two threads from working for each other.
+    if (!boss || byAge(boss, thread) >= 0) return undefined;
+    threads.set(boss.id, boss);
+    return boss;
   }
 
   #visit(thread: ThreadRow): void {
@@ -193,6 +259,7 @@ export class T3Reader {
     this.#hub.publish({ type: "agent.status", officeId, agentId: ceoId, status: ceo });
     if (ceo === "working") this.#watch(officeId, ceoId, thread.id);
     this.#visitHelpers(officeId, thread.id, ceoId);
+    this.#missLaunched(officeId);
   }
 
   #visitHelpers(officeId: string, threadId: string, managerId: string): void {
@@ -210,6 +277,73 @@ export class T3Reader {
       // Sub-agents can have sub-agents of their own.
       if (childId) this.#visitHelpers(officeId, childId, agentId);
     }
+    for (const thread of this.#launched.get(threadId) ?? []) {
+      this.#followLaunched(officeId, managerId, thread);
+      this.#visitHelpers(officeId, thread.id, agentOfThread(thread.id));
+    }
+  }
+
+  /** A launched thread hands in a report whenever it stops, and can always be called back. */
+  #followLaunched(officeId: string, managerId: string, thread: ThreadRow): void {
+    const run = this.#lastRun(thread.id);
+    if (!run) return;
+    const agentId = agentOfThread(thread.id);
+    const known = this.#hub.state.agents[agentId];
+    const state = helperState(run.status);
+    const name = short(thread.title || "Untitled", 200);
+    if (!known || (!isOver(state) && !isBusy(known.status))) {
+      this.#hub.publish(
+        {
+          type: "agent.hired",
+          officeId,
+          agent: {
+            id: agentId,
+            managerId,
+            name,
+            role: "Thread",
+            provider: nameOf(thread.provider),
+            model: thread.model ?? undefined,
+            brief: known?.brief ?? this.#firstMessage(thread.id),
+            isReachable: true,
+          },
+        },
+        known ? this.#now() : (time(thread.createdAt) ?? this.#now()),
+      );
+    } else {
+      const model = thread.model ?? undefined;
+      this.#hub.publish({ type: "agent.updated", officeId, agentId, name, model });
+    }
+    if (!isOver(state)) {
+      const status = state === "waiting" ? "waiting" : "working";
+      this.#hub.publish({ type: "agent.status", officeId, agentId, status });
+      if (status === "working") this.#watch(officeId, agentId, thread.id);
+      return;
+    }
+
+    const reportId = `${agentId}@${run.id}`;
+    if (this.#hub.state.reports[reportId]) return;
+    const at = time(run.completedAt) ?? this.#now();
+    // If you wrote to it yourself, you are reading the answer over there.
+    const isBetweenYou =
+      run.startedBy === "user" && latestReport(this.#hub.state, agentId)?.status === "approved";
+    if (state === "stopped" || isBetweenYou) {
+      const status = state === "stopped" ? "stopped" : "done";
+      this.#hub.publish({ type: "agent.status", officeId, agentId, status }, at);
+      return;
+    }
+    const summary = this.#lastWords(run.id);
+    this.#handIn(officeId, { id: reportId, agentId, outcome: outcomeOf(state), summary }, at);
+  }
+
+  /** Threads that were archived or deleted halfway do not come back. */
+  #missLaunched(officeId: string): void {
+    const here = new Set([...this.#launched.values()].flat().map(({ id }) => agentOfThread(id)));
+    for (const { id, officeId: where, status } of Object.values(this.#hub.state.agents)) {
+      if (where !== officeId || !id.startsWith(LAUNCHED) || here.has(id) || !isBusy(status)) {
+        continue;
+      }
+      this.#hub.publish({ type: "agent.status", officeId, agentId: id, status: "stopped" });
+    }
   }
 
   #follow(officeId: string, agentId: string, managerId: string, helper: HelperRow): void {
@@ -219,9 +353,9 @@ export class T3Reader {
     if (known && before === state && state !== "working") return;
     this.#seen.set(agentId, { ...this.#seen.get(agentId), state });
 
-    const isBusy = !isOver(state);
+    const isWorking = !isOver(state);
     // Whoever had finished and is running again has been called back.
-    if (!known || (isBusy && isOver(before ?? known.status))) {
+    if (!known || (isWorking && isOver(before ?? known.status))) {
       const { title, prompt, model } = this.#details(helper.id);
       this.#hub.publish(
         {
@@ -239,7 +373,7 @@ export class T3Reader {
         known ? this.#now() : (time(helper.startedAt) ?? this.#now()),
       );
     }
-    if (isBusy) {
+    if (isWorking) {
       if (state === "waiting") {
         this.#hub.publish({ type: "agent.status", officeId, agentId, status: "waiting" });
       }
@@ -248,31 +382,36 @@ export class T3Reader {
     }
 
     // The connector for Claude Code gets there first when it is on. Nothing is handed in twice.
-    const status = this.#hub.state.agents[agentId]?.status;
-    if (status !== "working" && status !== "waiting") return;
+    if (!isBusy(this.#hub.state.agents[agentId]?.status)) return;
     const at = time(helper.completedAt) ?? this.#now();
     if (state === "stopped") {
       this.#hub.publish({ type: "agent.status", officeId, agentId, status: "stopped" }, at);
       return;
     }
-    const reportId = `${agentId}@${at}`;
-    this.#hub.publish(
-      {
-        type: "report.submitted",
-        officeId,
-        report: {
-          id: reportId,
-          agentId,
-          outcome: state === "failed" ? "failure" : "success",
-          summary: this.#details(helper.id).result ?? "",
-        },
-      },
+    const summary = this.#details(helper.id).result ?? "";
+    this.#handIn(
+      officeId,
+      { id: `${agentId}@${at}`, agentId, outcome: outcomeOf(state), summary },
       at,
     );
+  }
+
+  #handIn(
+    officeId: string,
+    report: Extract<FactoryEvent, { type: "report.submitted" }>["report"],
+    at: number,
+  ): void {
+    this.#hub.publish({ type: "report.submitted", officeId, report }, at);
     // What was over before the office opened is not waiting for anybody.
     if (at <= (this.#hub.state.offices[officeId]?.openedAt ?? 0)) {
       this.#hub.publish(
-        { type: "report.reviewed", officeId, reportId, verdict: "approved", by: "history" },
+        {
+          type: "report.reviewed",
+          officeId,
+          reportId: report.id,
+          verdict: "approved",
+          by: "history",
+        },
         at,
       );
     }
@@ -306,6 +445,38 @@ export class T3Reader {
       helperId,
     );
     return details ?? { title: null, prompt: null, model: null, result: null };
+  }
+
+  /** The last turn of a thread, not counting those that were undone or called off in the queue. */
+  #lastRun(threadId: string): RunRow | undefined {
+    const [run] = this.#all<RunRow>(
+      `select r.run_id as id, r.status, r.completed_at as completedAt,
+        (select json_extract(m.payload_json, '$.createdBy') from ${TABLE}messages m
+          where m.message_id = json_extract(r.payload_json, '$.userMessageId')) as startedBy
+      from ${TABLE}runs r where r.thread_id = ? and r.status <> 'rolled_back'
+        and not (r.status = 'cancelled' and json_extract(r.payload_json, '$.startedAt') is null)
+      order by r.ordinal desc limit 1`,
+      threadId,
+    );
+    return run;
+  }
+
+  #firstMessage(threadId: string): string | undefined {
+    const [message] = this.#all<{ text: string | null }>(
+      `select json_extract(payload_json, '$.text') as text from ${TABLE}messages
+      where thread_id = ? and role = 'user' order by created_at, message_id limit 1`,
+      threadId,
+    );
+    return message?.text ?? undefined;
+  }
+
+  #lastWords(runId: string): string {
+    const [message] = this.#all<{ text: string | null }>(
+      `select json_extract(payload_json, '$.text') as text from ${TABLE}messages
+      where run_id = ? and role = 'assistant' order by created_at desc, message_id desc limit 1`,
+      runId,
+    );
+    return message?.text ?? "";
   }
 
   #closeAllBut(open: Set<string>): void {
@@ -363,22 +534,33 @@ function helperState(status: string): State {
 }
 
 const isOver = (state: string) => state === "done" || state === "failed" || state === "stopped";
+const isBusy = (status?: string) => status === "working" || status === "waiting";
+const outcomeOf = (state: State) => (state === "failed" ? "failure" : "success");
+const byAge = (a: ThreadRow, b: ThreadRow) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
 
 function ceoState(run: string | null): "working" | "waiting" | "idle" {
   if (run === "waiting") return "waiting";
   return ["queued", "preparing", "starting", "running"].includes(run ?? "") ? "working" : "idle";
 }
 
-/** Your notes go to the thread of the CEO, as a message from you. */
+/**
+ * Your notes travel as a message from you: to the thread that did the work or, for a sub-agent, to
+ * the one that gave it out.
+ */
 const courier =
   (hub: Hub, send: NonNullable<T3Options["send"]>): Courier =>
   async ({ office, agent, feedback }) => {
+    const carrier = carrierOf(hub.state, agent);
     // T3 Code would take the notes for the answer.
-    if (hub.state.agents[office.ceoId]?.status === "waiting") {
+    if (carrier.status === "waiting") {
       throw new Error("It has a question for you in T3 Code. Answer that one first.");
     }
-    await send(office.id.slice(PREFIX.length), notesForCeo(agent, feedback));
-    return "ceo";
+    const threadId = carrier.id.startsWith(LAUNCHED)
+      ? carrier.id.slice(LAUNCHED.length)
+      : office.id.slice(PREFIX.length);
+    const isDirect = carrier.id === agent.id;
+    await send(threadId, isDirect ? notesForAgent(feedback) : notesForCeo(agent, feedback));
+    return isDirect ? "agent" : "ceo";
   };
 
 function sendWithCli(threadId: string, message: string): Promise<void> {

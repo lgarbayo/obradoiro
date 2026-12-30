@@ -42,6 +42,8 @@ export interface Agent {
   provider?: string;
   model?: string;
   brief?: string;
+  /** Your notes can go straight to it, even after it has finished. */
+  isReachable?: boolean;
   status: AgentStatus;
   activity: Activity | null;
   /** How many things it has done, not counting thinking. */
@@ -194,6 +196,17 @@ export function latestReport(state: FactoryState, agentId: string): Report | und
     if (report.agentId === agentId && report.round > (latest?.round ?? 0)) latest = report;
   }
   return latest;
+}
+
+/** Who gets your notes about somebody's work: they do, or else the first one above them who can. */
+export function carrierOf(state: FactoryState, agent: Agent): Agent {
+  let carrier = agent;
+  while (!carrier.isReachable) {
+    const manager = state.agents[carrier.managerId ?? ""];
+    if (!manager) break;
+    carrier = manager;
+  }
+  return carrier;
 }
 
 type Of<T extends FactoryEvent["type"]> = Extract<FactoryEvent, { type: T }>;

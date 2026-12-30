@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Courier, Hub } from "../hub.ts";
 import { describeTool, short } from "./describe.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
-import { agentIdOf, officeOfThread, T3_CODE } from "./t3-code.ts";
+import { agentIdOf, agentOfThread, officeOfThread, T3_CODE } from "./t3-code.ts";
 
 /** What hook.mjs sends. Claude Code and Codex describe their steps in almost the same words. */
 export const hookCall = z.object({
@@ -104,7 +104,9 @@ export class FrontDesk {
     const isT3 = thread !== undefined && this.#hub.couriers.includes(T3_CODE);
     if (isT3 && event !== "SubagentStop") return {};
 
-    const officeId = isT3 ? officeOfThread(thread) : `${TOOLS[source].prefix}:${input.session_id}`;
+    const officeId = isT3
+      ? this.#officeOf(thread, agentIdOf(TOOLS[source].prefix, input.agent_id ?? ""))
+      : `${TOOLS[source].prefix}:${input.session_id}`;
     if (event === "SessionEnd") return this.#goHome(officeId, call.at);
 
     const ended = this.#ended.get(officeId);
@@ -140,6 +142,13 @@ export class FrontDesk {
       default:
         return {};
     }
+  }
+
+  /** Where the agents of a thread work. If another one launched it, that is not an office of its own. */
+  #officeOf(thread: string, agentId: string): string {
+    const { agents } = this.#hub.state;
+    const colleague = agents[agentId] ?? agents[agentOfThread(thread)];
+    return colleague?.officeId ?? officeOfThread(thread);
   }
 
   #open(officeId: string, source: string, { source: tool, input }: HookCall): void {

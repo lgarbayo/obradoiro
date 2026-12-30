@@ -430,6 +430,25 @@ describe("inside T3 Code", () => {
     expect(reportOf("claude:a1")).toMatchObject({ officeId: "t3:thread", summary: "Done" });
   });
 
+  test("works in the office of the thread that launched this one", async () => {
+    hub.addCourier("t3-code", async () => "ceo");
+    const officeId = "t3:boss";
+    hub.publish({
+      type: "office.opened",
+      office: { id: officeId, title: "New checkout", source: "t3-code" },
+      ceo: { id: "t3:boss:ceo" },
+    });
+    hub.publish({
+      type: "agent.hired",
+      officeId,
+      agent: { id: "t3-thread:menu", name: "Fix the menu" },
+    });
+    writeCard("a1", { description: "Look for typos", toolUseId: "x" });
+    await finish("a1", "Done", { thread: "menu" });
+    expect(Object.keys(hub.state.offices)).toEqual([officeId]);
+    expect(reportOf("claude:a1")?.officeId).toBe(officeId);
+  });
+
   test("is like anywhere else when T3 Code cannot be read", async () => {
     await claude("UserPromptSubmit", { prompt: "Go" }, { thread: "thread" });
     expect(Object.keys(hub.state.offices)).toEqual([CLAUDE]);

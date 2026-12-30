@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { latestReport } from "@agent-factory/protocol";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { notesForCeo } from "../src/connectors/notes.ts";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { notesForAgent, notesForCeo } from "../src/connectors/notes.ts";
 import { followT3, T3Reader } from "../src/connectors/t3-code.ts";
 import { Hub } from "../src/hub.ts";
 
@@ -22,9 +22,11 @@ class FakeT3 {
     this.db.exec(`
       create table projection_projects (project_id text primary key, title text);
       create table ${T}threads (thread_id text primary key, project_id text, title text,
-        default_provider text, updated_at text, archived_at text, deleted_at text, payload_json text);
-      create table ${T}runs (run_id text primary key, thread_id text, ordinal integer, status text);
-      create table ${T}messages (message_id text primary key, thread_id text, role text,
+        default_provider text, created_at text, updated_at text, archived_at text, deleted_at text,
+        payload_json text);
+      create table ${T}runs (run_id text primary key, thread_id text, ordinal integer, status text,
+        completed_at text, payload_json text);
+      create table ${T}messages (message_id text primary key, thread_id text, run_id text, role text,
         created_at text, updated_at text, payload_json text);
       create table ${T}subagents (subagent_id text primary key, thread_id text,
         child_thread_id text, provider text, status text, started_at text, completed_at text,
@@ -47,40 +49,84 @@ class FakeT3 {
       .run(...values);
   }
 
-  thread(id: string, extra: { title?: string; settledAt?: string; parent?: string } = {}): void {
+  thread(
+    id: string,
+    extra: {
+      title?: string;
+      settledAt?: string;
+      archivedAt?: string;
+      parent?: string;
+      createdAt?: Date;
+      updatedAt?: Date;
+      createdBy?: string;
+    } = {},
+  ): void {
     this.#put(`${T}threads`, {
       thread_id: id,
       project_id: "p",
       title: extra.title ?? "New checkout",
       default_provider: "claudeAgent",
-      updated_at: at(0).toISOString(),
-      archived_at: null,
+      created_at: (extra.createdAt ?? at(0)).toISOString(),
+      updated_at: (extra.updatedAt ?? at(0)).toISOString(),
+      archived_at: extra.archivedAt ?? null,
       deleted_at: null,
       payload_json: {
         modelSelection: { model: "claude-opus-5-6" },
         settledAt: extra.settledAt ?? null,
-        lineage: { relationshipToParent: extra.parent ? "subagent" : null },
+        createdBy: extra.createdBy ?? "user",
+        lineage: {
+          relationshipToParent: extra.parent ? "subagent" : null,
+          rootThreadId: extra.parent ?? id,
+        },
       },
     });
   }
 
-  run(threadId: string, ordinal: number, status: string): void {
+  /** A thread that another one has launched, with its first message. */
+  launch(id: string, sender: string, extra: Parameters<FakeT3["thread"]>[1] = {}): void {
+    this.thread(id, { title: "Fix the menu", createdBy: "agent", createdAt: at(5), ...extra });
+    this.prompt(id, "Fix the menu, please", extra.createdAt ?? at(5), "agent", sender);
+    this.run(id, 1, "running");
+  }
+
+  run(
+    threadId: string,
+    ordinal: number,
+    status: string,
+    { completed, answer, prompt }: { completed?: Date; answer?: string; prompt?: Date } = {},
+  ): void {
+    const id = `${threadId}/${ordinal}`;
     this.#put(`${T}runs`, {
-      run_id: `${threadId}/${ordinal}`,
+      run_id: id,
       thread_id: threadId,
       ordinal,
       status,
+      completed_at: completed?.toISOString() ?? null,
+      payload_json: {
+        startedAt: at(1).toISOString(),
+        userMessageId: prompt ? `${threadId}/${prompt.getTime()}` : null,
+      },
+    });
+    if (answer === undefined || !completed) return;
+    this.#put(`${T}messages`, {
+      message_id: `${id}/answer`,
+      thread_id: threadId,
+      run_id: id,
+      role: "assistant",
+      created_at: completed.toISOString(),
+      updated_at: completed.toISOString(),
+      payload_json: { text: answer },
     });
   }
 
-  prompt(threadId: string, text: string, when: Date, createdBy = "user"): void {
+  prompt(threadId: string, text: string, when: Date, createdBy = "user", sender?: string): void {
     this.#put(`${T}messages`, {
       message_id: `${threadId}/${when.getTime()}`,
       thread_id: threadId,
       role: "user",
       created_at: when.toISOString(),
       updated_at: when.toISOString(),
-      payload_json: { text, createdBy },
+      payload_json: { text, createdBy, senderThreadId: sender },
     });
   }
 
@@ -256,6 +302,167 @@ describe("a thread that gives out work", () => {
   });
 });
 
+describe("a thread that launches others", () => {
+  const MENU = "t3-thread:menu";
+  const menu = () => hub.state.agents[MENU];
+  const menuReport = () => latestReport(hub.state, MENU);
+  beforeEach(() => {
+    t3.thread(THREAD);
+    t3.run(THREAD, 1, "running");
+    t3.prompt(THREAD, "Get it ready", at(0));
+    t3.launch("menu", THREAD);
+  });
+
+  test("has them as employees, and they have no office of their own", () => {
+    look();
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+    expect(menu()).toMatchObject({
+      officeId: OFFICE,
+      managerId: `${OFFICE}:ceo`,
+      name: "Fix the menu",
+      role: "Thread",
+      brief: "Fix the menu, please",
+      status: "working",
+      isReachable: true,
+      hiredAt: at(5).getTime(),
+    });
+    t3.item("menu", 1, "command_execution", { description: "Run the tests" });
+    look();
+    expect(menu()?.activity?.label).toBe("Run the tests");
+  });
+
+  test("gets a report from them, even when it has stopped itself", () => {
+    look();
+    t3.run(THREAD, 1, "completed", { completed: at(33) });
+    look();
+    expect(menu()?.status).toBe("working");
+    t3.run("menu", 1, "completed", { completed: at(35), answer: "The menu opens again." });
+    look();
+    look();
+    expect(menuReport()).toMatchObject({
+      status: "pending",
+      summary: "The menu opens again.",
+      submittedAt: at(35).getTime(),
+    });
+    expect(Object.keys(hub.state.reports)).toHaveLength(1);
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+  });
+
+  test("sees them come back with another round", async () => {
+    look();
+    t3.run("menu", 1, "completed", { completed: at(35), answer: "Done" });
+    look();
+    hub.addCourier("t3-code", async () => "agent");
+    await hub.review(`${MENU}@menu/1`, { verdict: "changes_requested", feedback: "Bigger" });
+    look();
+    expect(menu()?.status).toBe("working");
+
+    t3.prompt("menu", "Your report has been reviewed", at(36));
+    t3.run("menu", 2, "completed", { completed: at(37), answer: "Bigger now", prompt: at(36) });
+    look();
+    expect(menuReport()).toMatchObject({ round: 2, summary: "Bigger now", status: "pending" });
+  });
+
+  test("does not ask for a review of what you are talking about with them", async () => {
+    look();
+    t3.run("menu", 1, "completed", { completed: at(35), answer: "Done" });
+    look();
+    t3.prompt("menu", "And why was it broken?", at(36));
+    t3.run("menu", 2, "completed", { completed: at(37), answer: "A typo.", prompt: at(36) });
+    look();
+    // You had not said anything about the first one yet, so the new one takes its place.
+    expect(menuReport()).toMatchObject({ round: 2, status: "pending" });
+
+    await hub.review(`${MENU}@menu/2`, { verdict: "approved" });
+    t3.prompt("menu", "Thank you", at(38));
+    t3.run("menu", 3, "running", { prompt: at(38) });
+    look();
+    expect(menu()?.status).toBe("working");
+    t3.run("menu", 3, "completed", { completed: at(39), answer: "Any time.", prompt: at(38) });
+    look();
+    look();
+    expect(menu()?.status).toBe("done");
+    expect(menuReport()).toMatchObject({ round: 2, status: "approved" });
+  });
+
+  test("tells a question, a failure and a cancellation apart", () => {
+    t3.launch("cart", THREAD);
+    look();
+    t3.run("menu", 1, "waiting");
+    look();
+    expect(menu()?.status).toBe("waiting");
+    t3.run("menu", 1, "running");
+    look();
+    expect(menu()?.status).toBe("working");
+    t3.run("menu", 1, "failed", { completed: at(35) });
+    t3.run("cart", 1, "interrupted", { completed: at(35) });
+    look();
+    expect(menuReport()?.outcome).toBe("failure");
+    expect(hub.state.agents["t3-thread:cart"]?.status).toBe("stopped");
+  });
+
+  test("has everybody they bring in, however many levels down", () => {
+    t3.helper("m1", "running", { thread: "menu", title: "Look for typos" });
+    // A sub-agent can launch threads too, and those can launch others.
+    t3.thread("child:m1", { parent: "menu" });
+    t3.launch("icons", "child:m1", { createdAt: at(6) });
+    t3.launch("fonts", "icons", { createdAt: at(7) });
+    look();
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+    const managerOf = (id: string) => hub.state.agents[id]?.managerId;
+    expect(managerOf("claude:m1")).toBe(MENU);
+    expect(managerOf("t3-thread:icons")).toBe("claude:m1");
+    expect(managerOf("t3-thread:fonts")).toBe("t3-thread:icons");
+  });
+
+  test("opens for them when it has been quiet for days", () => {
+    t3.thread(THREAD, { createdAt: new Date(0), updatedAt: new Date(0) });
+    t3.run(THREAD, 1, "completed");
+    look();
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+    expect(menu()?.status).toBe("working");
+  });
+
+  test("keeps the office open until they finish, even if it is settled", () => {
+    t3.thread(THREAD, { settledAt: at(20).toISOString() });
+    t3.run(THREAD, 1, "completed");
+    look();
+    expect(menu()?.status).toBe("working");
+    t3.run("menu", 1, "completed", { completed: at(35) });
+    look();
+    expect(hub.state.offices).toEqual({});
+  });
+
+  test("lets them have an office of their own once it is gone", () => {
+    look();
+    t3.thread(THREAD, { archivedAt: at(31).toISOString() });
+    look();
+    expect(Object.keys(hub.state.offices)).toEqual(["t3:menu"]);
+  });
+
+  test("misses the ones that are archived halfway", () => {
+    look();
+    t3.launch("menu", THREAD, { archivedAt: at(31).toISOString() });
+    look();
+    expect(menu()?.status).toBe("stopped");
+  });
+
+  test("does not own a thread of yours because it wrote to it", () => {
+    t3.thread("yours", { createdAt: at(5) });
+    t3.prompt("yours", "A hint from the other thread", at(6), "agent", THREAD);
+    t3.run("yours", 1, "running");
+    t3.launch("older", THREAD, { createdAt: new Date(0) });
+    look();
+    expect(Object.keys(hub.state.offices).sort()).toEqual([OFFICE, "t3:older", "t3:yours"].sort());
+  });
+
+  test("does not ask for a review of what they finished before", () => {
+    t3.run("menu", 1, "completed", { completed: at(6), answer: "Long done" });
+    look();
+    expect(menuReport()).toMatchObject({ status: "approved", reviewedBy: "history" });
+  });
+});
+
 describe("what was there before", () => {
   test("does not make the office look abandoned", () => {
     t3.thread(THREAD);
@@ -325,36 +532,64 @@ test("closes an office when its thread is settled", () => {
   expect(hub.state.offices).toEqual({});
 });
 
-test("sends your notes to the thread of the CEO", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "t3-"));
-  const real = new FakeT3(join(dir, "statev2.sqlite"));
-  real.thread(THREAD);
-  real.run(THREAD, 1, "running");
-  real.helper("a1", "running");
-  const send = vi.fn(async () => {});
-  const stop = await followT3(hub, { dir, now: () => now, send });
-  hub.publish({
-    type: "report.submitted",
-    officeId: OFFICE,
-    report: { id: "r", agentId: "claude:a1", outcome: "success", summary: "Done" },
-  });
-  const ceoIs = (status: "waiting" | "working") =>
-    hub.publish({ type: "agent.status", officeId: OFFICE, agentId: `${OFFICE}:ceo`, status });
+describe("your notes", () => {
   const changes = { verdict: "changes_requested", feedback: "Add a test" } as const;
-  ceoIs("waiting");
-  await expect(hub.review("r", changes)).rejects.toThrow("Answer that one first");
-  expect(send).not.toHaveBeenCalled();
+  const send = vi.fn(async () => {});
+  let clean: () => void;
+  const handIn = (id: string, agentId: string) =>
+    hub.publish({
+      type: "report.submitted",
+      officeId: OFFICE,
+      report: { id, agentId, outcome: "success", summary: "Done" },
+    });
+  const setStatus = (agentId: string, status: "waiting" | "working") =>
+    hub.publish({ type: "agent.status", officeId: OFFICE, agentId, status });
 
-  ceoIs("working");
-  const report = await hub.review("r", changes);
-  stop?.();
-  real.db.close();
-  rmSync(dir, { recursive: true });
-  expect(send).toHaveBeenCalledWith(
-    THREAD,
-    notesForCeo({ id: "claude:a1", name: "Fix the bug" }, "Add a test"),
-  );
-  expect(report.delivery).toBe("ceo");
+  beforeEach(async () => {
+    send.mockClear();
+    const dir = mkdtempSync(join(tmpdir(), "t3-"));
+    const real = new FakeT3(join(dir, "statev2.sqlite"));
+    real.thread(THREAD);
+    real.run(THREAD, 1, "running");
+    real.helper("a1", "running");
+    real.launch("menu", THREAD);
+    real.helper("m1", "running", { thread: "menu", title: "Look for typos" });
+    const stop = await followT3(hub, { dir, now: () => now, send });
+    clean = () => {
+      stop?.();
+      real.db.close();
+      rmSync(dir, { recursive: true });
+    };
+  });
+  afterEach(() => clean());
+
+  test("go to the thread of the CEO for a sub-agent", async () => {
+    handIn("r", "claude:a1");
+    setStatus(`${OFFICE}:ceo`, "waiting");
+    await expect(hub.review("r", changes)).rejects.toThrow("Answer that one first");
+    expect(send).not.toHaveBeenCalled();
+
+    setStatus(`${OFFICE}:ceo`, "working");
+    expect((await hub.review("r", changes)).delivery).toBe("ceo");
+    const notes = notesForCeo({ id: "claude:a1", name: "Fix the bug" }, "Add a test");
+    expect(send).toHaveBeenCalledWith(THREAD, notes);
+  });
+
+  test("go straight to a thread that was launched", async () => {
+    handIn("r", "t3-thread:menu");
+    // Whatever the CEO is busy with does not matter.
+    setStatus(`${OFFICE}:ceo`, "waiting");
+    expect((await hub.review("r", changes)).delivery).toBe("agent");
+    expect(send).toHaveBeenCalledWith("menu", notesForAgent("Add a test"));
+    expect(hub.state.agents["t3-thread:menu"]?.status).toBe("working");
+  });
+
+  test("go to the launched thread for its own sub-agents", async () => {
+    handIn("r", "claude:m1");
+    expect((await hub.review("r", changes)).delivery).toBe("ceo");
+    const notes = notesForCeo({ id: "claude:m1", name: "Look for typos" }, "Add a test");
+    expect(send).toHaveBeenCalledWith("menu", notes);
+  });
 });
 
 test("does nothing where there is no T3 Code", async () => {

@@ -1,4 +1,5 @@
 import type { Agent, FactoryState, Office } from "@agent-factory/protocol";
+import { carrierOf } from "@agent-factory/protocol/state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { waitingReports } from "../offices.ts";
 import { openFile } from "../view.ts";
@@ -30,6 +31,7 @@ export function File({
   const [latest] = reports;
   const next = waitingReports(state).find(({ officeId }) => officeId === office.id);
   const nextAgent = state.agents[next?.agentId ?? ""];
+  const carrier = carrierOf(state, agent);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening another file moves the focus too.
   useEffect(() => close.current?.focus({ preventScroll: true }), [agent.id]);
@@ -73,7 +75,7 @@ export function File({
           <p className="now urgent">It cannot go on until you answer it in {toolOf(office)}.</p>
         )}
 
-        <Reports agent={agent} reports={reports} />
+        <Reports agent={agent} reports={reports} carrier={carrier} />
         {agent.lastPrompt && (
           <section>
             <h3>The last thing you said</h3>
@@ -90,7 +92,7 @@ export function File({
       </div>
 
       {latest?.status === "pending" ? (
-        <Review key={latest.id} report={latest} office={office} now={now} />
+        <Review key={latest.id} report={latest} office={office} carrier={carrier} now={now} />
       ) : (
         <NextReport next={nextAgent && { agentId: nextAgent.id, name: nextAgent.name }} />
       )}

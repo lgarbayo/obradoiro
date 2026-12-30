@@ -82,6 +82,8 @@ export const factoryEvent = z.discriminatedUnion("type", [
       model: line.optional(),
       /** The full assignment. */
       brief: longText.optional(),
+      /** Whether it stays around after finishing, so that your notes can go straight to it. */
+      isReachable: z.boolean().optional(),
     }),
   }),
   z.object({

@@ -1,11 +1,22 @@
-import type { Office, Report, Verdict } from "@agent-factory/protocol";
+import type { Agent, Office, Report, Verdict } from "@agent-factory/protocol";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { configure, send, useFactory } from "../factory.ts";
 import { openFile } from "../view.ts";
-import { minutesLeft } from "./words.ts";
+import { called, minutesLeft, toolOf } from "./words.ts";
 
 /** Your verdict. Always at hand while a report is waiting for it. */
-export function Review({ report, office, now }: { report: Report; office: Office; now: number }) {
+export function Review({
+  report,
+  office,
+  carrier,
+  now,
+}: {
+  report: Report;
+  office: Office;
+  /** Whoever gets your notes. */
+  carrier: Agent;
+  now: number;
+}) {
   const [notes, setNotes] = useState("");
   const [isSending, setSending] = useState(false);
   const [complaint, setComplaint] = useState<string>();
@@ -28,6 +39,16 @@ export function Review({ report, office, now }: { report: Report; office: Office
       setSending(false);
     }
   };
+  const whereNotesGo = () => {
+    const { holdUntil, agentId } = report;
+    if (holdUntil) return `It is waiting for your answer: ${minutesLeft(holdUntil - now)} left.`;
+    if (!isReachable) {
+      return "Notes cannot be sent back to this one, but you will be able to copy them.";
+    }
+    return carrier.id === agentId
+      ? `Your notes go straight to its thread in ${toolOf(office)}.`
+      : `Your notes go to ${called(carrier)}, who passes them on.`;
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) settle("changes_requested");
   };
@@ -46,7 +67,7 @@ export function Review({ report, office, now }: { report: Report; office: Office
         disabled={isSending}
       />
       <p id="fate" className={complaint ? "complaint" : "aside"} role={complaint && "alert"}>
-        {complaint ?? whereNotesGo(report, isReachable, now)}
+        {complaint ?? whereNotesGo()}
       </p>
       <div className="verdicts">
         <button
@@ -63,13 +84,6 @@ export function Review({ report, office, now }: { report: Report; office: Office
       </div>
     </form>
   );
-}
-
-function whereNotesGo({ holdUntil }: Report, isReachable: boolean, now: number): string {
-  if (holdUntil) return `It is waiting for your answer: ${minutesLeft(holdUntil - now)} left.`;
-  return isReachable
-    ? "Your notes go to the CEO, who passes them on."
-    : "Notes cannot be sent back to this one, but you will be able to copy them.";
 }
 
 /** Whether work goes through you at all. */

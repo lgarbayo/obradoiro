@@ -8,7 +8,8 @@ If you work with an orchestrator that launches other agents, you already run a s
 boss, a few specialists, work going out and coming back. Agent Factory draws it as a live 3D office.
 
 - **The CEO is your orchestrator.** Every prompt you send is an instruction to the CEO.
-- **Every sub-agent is an employee.** It gets hired, briefed, given a desk, and you see what it is doing.
+- **Every agent it launches is an employee.** It gets hired, briefed, given a desk, and you see what it
+  is doing.
 - **Finished work goes to the meeting room.** The employee tells the CEO, they sit down together, and
   you read the result. Approve it, or say what to change and it goes back to the agent.
 
@@ -27,6 +28,7 @@ Early work, built in small versions. All of these are in:
 | v0.4    | Connectors for T3 Code, Claude Code, Codex, and an open HTTP API  |
 | v0.5    | The review loop: approve or request changes from the meeting room |
 | v0.6    | A setup in one command, which connects every tool on your machine |
+| v0.7    | T3 Code threads launched by another thread are its employees too  |
 
 ## Get started
 
@@ -54,8 +56,8 @@ Leave it running and open the link it prints. The link has a key that lets your 
 else.
 
 **3. Work as always.** Go back to your own projects and talk to your agents where you always do. Every
-conversation gets an office by itself: the agent you talk to is the CEO, and the sub-agents it launches
-are its employees. To see somebody get hired right away, ask for this in any of them:
+conversation gets an office by itself: the agent you talk to is the CEO, and the agents it launches are
+its employees. To see somebody get hired right away, ask for this in any of them:
 
 > Use a sub-agent to count the files in this folder.
 
@@ -93,9 +95,11 @@ npm start -- connect
 `npm start -- disconnect` undoes it. For only one tool, add its name: `connect claude` or
 `connect codex`.
 
-**T3 Code** comes in on its own. Every thread that is working or has given work to sub-agents is an
-office. Agent Factory reads its database and never writes to it. What you say about a report goes to
-the thread as a message.
+**T3 Code** comes in on its own. Every thread you open is an office while it is working or has given
+work to others. Its employees are the sub-agents it uses and the threads it launches, and those can have
+sub-agents of their own. Agent Factory reads its database and never writes to it. What you say about a
+report goes out as a message: straight to a launched thread, and for a sub-agent, to the thread that
+gave it the work.
 
 **Claude Code and Codex** come in through hooks. They are added to your own settings
 (`~/.claude/settings.json` and `~/.codex/hooks.json`), next to whatever you have there, and a copy of
