@@ -38,6 +38,17 @@ test("the demo needs no server", async ({ page }) => {
   expect(complaints).toEqual([]);
 });
 
+test("on a phone, what people say is not cut", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await visit(page);
+  const words = page.locator(".tag.talking .paper", { hasText: "People leave at the payment" });
+  await expect(words).toBeVisible();
+  // Looked at once. Trying again would find them whole when whoever talks walks away from the side.
+  const box = await words.boundingBox();
+  expect(box?.x).toBeGreaterThan(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan(390);
+});
+
 test("without 3D there is still a company to run", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;

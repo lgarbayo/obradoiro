@@ -275,7 +275,6 @@ button {
   width: max-content;
   max-width: 158px;
   padding: 1px 7px 2px;
-  transform: translateX(-50%);
   border: 1.5px solid var(--ink);
   background: var(--paper);
   font-size: 12px;
@@ -296,19 +295,23 @@ button {
 }
 
 /* While somebody talks, that is all there is to read. */
-.tag .speech:not(:empty) ~ * {
+.tag.talking .speech ~ * {
   display: none;
-}
-
-.tag .paper:has(.speech:not(:empty)) {
-  max-width: 230px;
-  border-radius: 9px 9px 9px 0;
-  transform: translateX(0);
 }
 
 .tag.far .paper {
   max-width: 132px;
   font-size: 11px;
+}
+
+.tag.talking .paper {
+  max-width: 230px;
+  border-radius: 9px 9px 9px 0;
+}
+
+/* The straight corner points at who talks. Here the words had to move to fit in the window. */
+.tag.talking.moved .paper {
+  border-radius: 9px;
 }
 
 .tag.far:not([data-urgent]) span {

@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useMemo } from "react";
 import { MathUtils, Vector3 } from "three";
 import { InkPass } from "../ink/InkPass.ts";
 import type { Company } from "../sim/company.ts";
+import { arrange } from "./labels.ts";
 import { headOf } from "./People.tsx";
 
 /** Seconds without drawing after which people go straight to where they should be. */
@@ -95,7 +96,10 @@ export function Tick({
       if (tag.classList.contains("far") !== far) tag.classList.toggle("far", far);
       const speech = person.speech?.text ?? "";
       const bubble = tag.querySelector(".speech");
-      if (bubble && bubble.textContent !== speech) bubble.textContent = speech;
+      if (bubble && bubble.textContent !== speech) {
+        bubble.textContent = speech;
+        tag.classList.toggle("talking", speech !== "");
+      }
       spot.project(camera);
       const isWorthIt = tag.dataset.urgent || speech || away < (tag.dataset.over ? FAR : VERY_FAR);
       tag.hidden = spot.z > 1 || !isWorthIt;
@@ -106,32 +110,25 @@ export function Tick({
         y: ((1 - spot.y) / 2) * size.height,
       });
     }
-    spread(shown);
+    place(shown, size.width);
   }, 1);
 
   return null;
 }
 
-/** Moves up the tags that would cover another one closer to the camera. */
-function spread(shown: { tag: HTMLElement; x: number; y: number }[]): void {
-  const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+/** Moves the tags to where they can be read. */
+function place(shown: { tag: HTMLElement; x: number; y: number }[], windowWidth: number): void {
   shown.sort((a, b) => b.y - a.y);
-  shown.forEach(({ tag, x, y }, i) => {
-    const paper = tag.firstElementChild as HTMLElement;
-    const { offsetWidth: width, offsetHeight: height } = paper;
-    const box = { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y };
-    for (const other of placed) {
-      const apart =
-        box.right < other.left ||
-        box.left > other.right ||
-        box.bottom < other.top ||
-        box.top > other.bottom;
-      if (apart) continue;
-      box.bottom = other.top - 1;
-      box.top = box.bottom - height;
-    }
-    placed.push(box);
-    tag.style.transform = `translate(${x.toFixed(1)}px, ${box.bottom.toFixed(1)}px)`;
+  const labels = shown.map(({ tag, x, y }) => {
+    const { offsetWidth: width, offsetHeight: height } = tag.firstElementChild as HTMLElement;
+    return { x, y, width, height, isSpeech: tag.classList.contains("talking") };
+  });
+  const boxes = arrange(labels, windowWidth);
+  shown.forEach(({ tag, x }, i) => {
+    const box = boxes[i];
+    if (!box) return;
+    tag.classList.toggle("moved", box.left !== x);
+    tag.style.transform = `translate(${box.left.toFixed(1)}px, ${box.bottom.toFixed(1)}px)`;
     tag.style.zIndex = String(shown.length - i);
   });
 }
