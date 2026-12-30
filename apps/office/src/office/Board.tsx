@@ -1,10 +1,10 @@
-import type { Agent } from "@agent-factory/protocol";
+import type { Agent } from "@obradoiro/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { Color, type InstancedMesh, Matrix4, MeshBasicMaterial } from "three";
-import { useFactory } from "../factory.ts";
 import { Parts } from "../ink/parts.ts";
 import { sweatshirt } from "../ink/theme.ts";
 import type { Company } from "../sim/company.ts";
+import { useWorkshop } from "../workshop.ts";
 import { BOARD } from "./furniture.ts";
 
 const NOTE = new Parts().box([0.1, 0.1, 0.012], [0, -0.05, 0]).build();
@@ -15,7 +15,7 @@ const MOST = PER_ROW * ROWS * 3;
 
 /** The board with the work of the company: a note for each employee, in their colour. */
 export function Board({ company }: { company: Company }) {
-  const state = useFactory((factory) => factory.state);
+  const state = useWorkshop((workshop) => workshop.state);
   const mesh = useRef<InstancedMesh>(null);
   const [place, color] = useMemo(() => [new Matrix4(), new Color()], []);
 

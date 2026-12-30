@@ -1,33 +1,33 @@
 import { describe, expect, test } from "vitest";
 import {
-  emptyFactory,
-  type FactoryEvent,
-  factoryEvent,
+  emptyWorkshop,
   latestReport,
   reduce,
+  type WorkshopEvent,
+  workshopEvent,
 } from "../src/index.ts";
 
-const open: FactoryEvent = {
+const open: WorkshopEvent = {
   type: "office.opened",
   office: { id: "o1", title: "Launch the website", source: "test" },
   ceo: { id: "ceo", provider: "claude" },
 };
-const hire = (id: string, extra: object = {}): FactoryEvent => ({
+const hire = (id: string, extra: object = {}): WorkshopEvent => ({
   type: "agent.hired",
   officeId: "o1",
   agent: { id, name: `Task ${id}`, ...extra },
 });
-const report = (id: string, agentId: string, extra: object = {}): FactoryEvent => ({
+const report = (id: string, agentId: string, extra: object = {}): WorkshopEvent => ({
   type: "report.submitted",
   officeId: "o1",
   report: { id, agentId, outcome: "success", summary: "All done", ...extra },
 });
-const reviewed = (reportId: string, extra: object): FactoryEvent =>
-  ({ type: "report.reviewed", officeId: "o1", reportId, by: "you", ...extra }) as FactoryEvent;
+const reviewed = (reportId: string, extra: object): WorkshopEvent =>
+  ({ type: "report.reviewed", officeId: "o1", reportId, by: "you", ...extra }) as WorkshopEvent;
 
 /** Plays events one second apart. */
-const play = (...events: FactoryEvent[]) =>
-  events.reduce((state, event, i) => reduce(state, { at: (i + 1) * 1000, event }), emptyFactory());
+const play = (...events: WorkshopEvent[]) =>
+  events.reduce((state, event, i) => reduce(state, { at: (i + 1) * 1000, event }), emptyWorkshop());
 
 describe("opening an office", () => {
   test("puts an idle CEO in it", () => {
@@ -37,14 +37,14 @@ describe("opening an office", () => {
   });
 
   test("twice keeps the people and takes the new title", () => {
-    const again = { ...open, office: { ...open.office, title: "Relaunch" } } as FactoryEvent;
+    const again = { ...open, office: { ...open.office, title: "Relaunch" } } as WorkshopEvent;
     const state = play(open, hire("a"), again);
     expect(state.offices.o1?.title).toBe("Relaunch");
     expect(state.agents.a?.status).toBe("working");
   });
 
   test("and closing it takes everyone with it, but nobody from other offices", () => {
-    const other: FactoryEvent = {
+    const other: WorkshopEvent = {
       type: "office.opened",
       office: { id: "o2", title: "Other", source: "test" },
       ceo: { id: "ceo2" },
@@ -100,13 +100,13 @@ describe("hiring", () => {
   });
 
   test("into an office that does not exist changes nothing", () => {
-    const state = emptyFactory();
+    const state = emptyWorkshop();
     expect(reduce(state, { at: 1, event: hire("a") })).toBe(state);
   });
 });
 
 describe("activity", () => {
-  const doing = (kind: "think" | "read", label: string): FactoryEvent => ({
+  const doing = (kind: "think" | "read", label: string): WorkshopEvent => ({
     type: "agent.activity",
     officeId: "o1",
     agentId: "a",
@@ -193,7 +193,7 @@ describe("reports", () => {
 });
 
 test("events from outside are checked", () => {
-  expect(factoryEvent.safeParse(hire("a")).success).toBe(true);
-  expect(factoryEvent.safeParse({ type: "agent.hired", officeId: "o1" }).success).toBe(false);
-  expect(factoryEvent.safeParse({ type: "agent.fired", officeId: "o1" }).success).toBe(false);
+  expect(workshopEvent.safeParse(hire("a")).success).toBe(true);
+  expect(workshopEvent.safeParse({ type: "agent.hired", officeId: "o1" }).success).toBe(false);
+  expect(workshopEvent.safeParse({ type: "agent.fired", officeId: "o1" }).success).toBe(false);
 });

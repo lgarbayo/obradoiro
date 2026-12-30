@@ -1,10 +1,10 @@
-import type { Activity } from "@agent-factory/protocol";
+import type { Activity } from "@obradoiro/protocol";
 import {
   type Agent,
-  type FactoryState,
   latestReport,
   type Office,
-} from "@agent-factory/protocol/state";
+  type WorkshopState,
+} from "@obradoiro/protocol/state";
 import type { PoseName } from "../people/poses.ts";
 import { type Layout, planOffice, type Seat, type Spot } from "./layout.ts";
 import { Floor } from "./nav.ts";
@@ -44,7 +44,7 @@ interface Meeting {
 }
 
 /**
- * The people of one office and the life they lead. The state of the factory only says what is true
+ * The people of one office and the life they lead. The state of the workshop only says what is true
  * now; from it, everybody works out where they should be and walks there. That way it does not
  * matter how fast things happen or in what order: people always end up in the right place.
  */
@@ -59,7 +59,7 @@ export class Company implements Stage {
   /** Changes whenever somebody comes in or leaves, or the office grows. */
   version = 0;
 
-  #state: FactoryState;
+  #state: WorkshopState;
   readonly #now: () => number;
   readonly #listeners = new Set<() => void>();
   readonly #acts = new Map<string, Act>();
@@ -83,7 +83,7 @@ export class Company implements Stage {
   #promptedAt: number | undefined;
   #phoneUntil = 0;
 
-  constructor(state: FactoryState, officeId: string, now: () => number = Date.now) {
+  constructor(state: WorkshopState, officeId: string, now: () => number = Date.now) {
     this.officeId = officeId;
     this.#state = state;
     this.#now = now;
@@ -171,7 +171,7 @@ export class Company implements Stage {
   }
 
   /** Takes in what has happened since the last time. */
-  sync(state: FactoryState): void {
+  sync(state: WorkshopState): void {
     const before = this.#state;
     this.#state = state;
     const office = state.offices[this.officeId];
@@ -601,7 +601,7 @@ class Places {
 }
 
 /** Everybody who works or has worked in an office, by employee number. */
-export function staffOf(state: FactoryState, office: Office): Agent[] {
+export function staffOf(state: WorkshopState, office: Office): Agent[] {
   return Object.values(state.agents)
     .filter((agent) => agent.officeId === office.id)
     .sort((a, b) => a.number - b.number);

@@ -1,13 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { FactoryEvent } from "@agent-factory/protocol";
+import type { WorkshopEvent } from "@obradoiro/protocol";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { findHub, openHome } from "../src/home.ts";
 import type { Saved } from "../src/hub.ts";
 import { AlreadyOpenError, type Running, start } from "../src/start.ts";
 
-const events: FactoryEvent[] = [
+const events: WorkshopEvent[] = [
   {
     type: "office.opened",
     office: { id: "o1", title: "Launch the website", source: "test" },
@@ -17,7 +17,7 @@ const events: FactoryEvent[] = [
 ];
 
 let dir: string;
-let factory: Running;
+let workshop: Running;
 
 const open = () => start({ port: 0, home: openHome(join(dir, "home")), webRoot: join(dir, "web") });
 const token = () => openHome(join(dir, "home")).token;
@@ -27,9 +27,9 @@ const call = (path: string, init: RequestInit & { as?: "nobody" | "cookie" } = {
     as === "nobody"
       ? {}
       : as === "cookie"
-        ? { cookie: `agent_factory=${token()}` }
+        ? { cookie: `obradoiro=${token()}` }
         : { authorization: `Bearer ${token()}` };
-  return fetch(factory.url + path, {
+  return fetch(workshop.url + path, {
     redirect: "manual",
     ...rest,
     headers: { ...identity, ...headers },
@@ -58,11 +58,11 @@ async function* listen(signal: AbortSignal, path = "/api/stream?watching") {
 }
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "agent-factory-"));
-  factory = await open();
+  dir = mkdtempSync(join(tmpdir(), "obradoiro-"));
+  workshop = await open();
 });
 afterEach(async () => {
-  await factory.close();
+  await workshop.close();
   rmSync(dir, { recursive: true });
 });
 
@@ -70,7 +70,7 @@ describe("who can come in", () => {
   test("nobody without the token", async () => {
     expect((await call("/api/state", { as: "nobody" })).status).toBe(401);
     expect((await post("/api/events", events, { as: "nobody" })).status).toBe(401);
-    expect(factory.hub.state.offices).toEqual({});
+    expect(workshop.hub.state.offices).toEqual({});
   });
 
   test("a browser that opens the link gets a cookie and a clean address", async () => {
@@ -85,7 +85,7 @@ describe("who can come in", () => {
     const from = (origin: string) =>
       post("/api/events", events, { as: "cookie", headers: { origin } });
     expect((await from("http://localhost:3000")).status).toBe(401);
-    expect((await from(factory.url)).status).toBe(200);
+    expect((await from(workshop.url)).status).toBe(200);
   });
 
   test("forms cannot post", async () => {
@@ -122,7 +122,7 @@ describe("events", () => {
       event: "snapshot",
       data: { seq: 0, settings: { review: "you" }, couriers: ["claude-code", "codex"] },
     });
-    expect(factory.hub.viewers).toBe(1);
+    expect(workshop.hub.viewers).toBe(1);
 
     await post("/api/events", events);
     expect((await stream.next()).value).toMatchObject({
@@ -130,14 +130,14 @@ describe("events", () => {
       data: { seq: 1, event: { type: "office.opened" } },
     });
     stop.abort();
-    await expect.poll(() => factory.hub.viewers).toBe(0);
+    await expect.poll(() => workshop.hub.viewers).toBe(0);
   });
 
   test("reach a window in the background too, but nobody is watching there", async () => {
     const stop = new AbortController();
     const stream = listen(stop.signal, "/api/stream");
     expect((await stream.next()).value).toMatchObject({ event: "snapshot" });
-    expect(factory.hub.viewers).toBe(0);
+    expect(workshop.hub.viewers).toBe(0);
     stop.abort();
   });
 });
@@ -169,9 +169,9 @@ describe("reviews", () => {
     const alone = await post("/api/reports", { officeId: "o1", report });
     expect(await alone.json()).toEqual({ verdict: null });
 
-    const leave = factory.hub.enter();
+    const leave = workshop.hub.enter();
     const waiting = post("/api/reports", { officeId: "o1", report: { ...report, id: "r2" } });
-    await vi.waitFor(() => expect(factory.hub.state.reports).toHaveProperty("r2"));
+    await vi.waitFor(() => expect(workshop.hub.state.reports).toHaveProperty("r2"));
     await post("/api/reviews", {
       reportId: "r2",
       verdict: "changes_requested",
@@ -189,7 +189,7 @@ describe("reviews", () => {
     expect(await (await post("/api/settings", { review: "ceo" })).json()).toEqual({
       review: "ceo",
     });
-    expect(factory.hub.state.reports.r?.status).toBe("approved");
+    expect(workshop.hub.state.reports.r?.status).toBe("approved");
   });
 });
 
@@ -209,14 +209,14 @@ describe("the web page", () => {
 
 test("remembers the office after a restart", async () => {
   await post("/api/events", events);
-  await factory.close();
-  factory = await open();
-  expect(factory.hub.state.agents.a?.name).toBe("Landing page");
+  await workshop.close();
+  workshop = await open();
+  expect(workshop.hub.state.agents.a?.name).toBe("Landing page");
 });
 
 test("points to the one that is already open", async () => {
   await expect(open()).rejects.toBeInstanceOf(AlreadyOpenError);
-  await factory.close();
+  await workshop.close();
   expect(findHub(join(dir, "home"))).toBeUndefined();
-  factory = await open();
+  workshop = await open();
 });

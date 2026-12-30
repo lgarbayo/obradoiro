@@ -1,6 +1,6 @@
 /**
  * Claude Code and Codex run this on every step they take, and it tells the office about it.
- * `agent-factory connect` put it here. While the office is closed it does nothing at all, and
+ * `obradoiro connect` put it here. While the office is closed it does nothing at all, and
  * nothing that goes wrong in here is ever a reason to bother the agent.
  */
 import { readFileSync } from "node:fs";

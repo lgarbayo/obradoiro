@@ -12,13 +12,13 @@ export interface Home {
   token: string;
 }
 
-export function openHome(dir = process.env.AGENT_FACTORY_HOME ?? defaultDir()): Home {
+export function openHome(dir = process.env.OBRADOIRO_HOME ?? defaultDir()): Home {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
   return { dir, token: readToken(dir) };
 }
 
-const defaultDir = () => join(homedir(), ".agent-factory");
+const defaultDir = () => join(homedir(), ".obradoiro");
 
 function readToken(dir: string): string {
   const file = join(dir, "token");

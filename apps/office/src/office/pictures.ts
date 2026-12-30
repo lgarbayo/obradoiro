@@ -1,4 +1,4 @@
-import type { Agent } from "@agent-factory/protocol";
+import type { Agent } from "@obradoiro/protocol";
 import type { Company } from "../sim/company.ts";
 import type { Layout, Seat } from "../sim/layout.ts";
 import { EAST, SOUTH } from "../sim/layout.ts";

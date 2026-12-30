@@ -1,5 +1,5 @@
-import type { Envelope } from "@agent-factory/protocol";
-import { emptyFactory, type FactoryState, reduce } from "@agent-factory/protocol/state";
+import type { Envelope } from "@obradoiro/protocol";
+import { emptyWorkshop, reduce, type WorkshopState } from "@obradoiro/protocol/state";
 import { create } from "zustand";
 
 /**
@@ -14,20 +14,20 @@ export interface Settings {
   review: "you" | "ceo";
 }
 
-interface Factory {
+interface Workshop {
   link: Link;
   seq: number;
-  state: FactoryState;
+  state: WorkshopState;
   settings: Settings;
   /** The tools whose orchestrators can get your notes. */
   couriers: string[];
 }
 
-/** The factory as the hub tells it. */
-export const useFactory = create<Factory>(() => ({
+/** The workshop as the hub tells it. */
+export const useWorkshop = create<Workshop>(() => ({
   link: "opening",
   seq: 0,
-  state: emptyFactory(),
+  state: emptyWorkshop(),
   settings: { review: "you" },
   couriers: [],
 }));
@@ -53,22 +53,22 @@ export function follow(): () => void {
   const open = () => {
     source = new EventSource(document.hidden ? "/api/stream" : "/api/stream?watching");
     source.addEventListener("snapshot", ({ data }) => {
-      useFactory.setState({ ...JSON.parse(data), link: "open" });
+      useWorkshop.setState({ ...JSON.parse(data), link: "open" });
     });
     source.addEventListener("change", ({ data }) => {
       const envelope: Envelope = JSON.parse(data);
-      const { seq, state } = useFactory.getState();
+      const { seq, state } = useWorkshop.getState();
       // Something got lost on the way. A new snapshot puts everything right.
       if (envelope.seq !== seq + 1) return again();
-      useFactory.setState({ seq: envelope.seq, state: reduce(state, envelope) });
+      useWorkshop.setState({ seq: envelope.seq, state: reduce(state, envelope) });
     });
     source.addEventListener("settings", ({ data }) => {
-      useFactory.setState({ settings: JSON.parse(data) });
+      useWorkshop.setState({ settings: JSON.parse(data) });
     });
     source.onerror = async () => {
       again();
       const link = (await isLocked()) ? "locked" : "lost";
-      if (!over) useFactory.setState({ link });
+      if (!over) useWorkshop.setState({ link });
     };
   };
 
@@ -109,12 +109,12 @@ export async function send(path: string, body: unknown): Promise<unknown> {
 
 /** Changes the settings. It shows at once, and goes back to how it was if the hub says no. */
 export async function configure(change: Partial<Settings>): Promise<void> {
-  const { settings } = useFactory.getState();
-  useFactory.setState({ settings: { ...settings, ...change } });
+  const { settings } = useWorkshop.getState();
+  useWorkshop.setState({ settings: { ...settings, ...change } });
   try {
     await send("/api/settings", change);
   } catch (error) {
-    useFactory.setState({ settings });
+    useWorkshop.setState({ settings });
     throw error;
   }
 }

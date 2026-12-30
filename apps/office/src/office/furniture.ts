@@ -15,7 +15,7 @@ export const WALL = 2.7;
 /** Walls are centred on the edge of the floor. */
 export const WALL_THICKNESS = 0.2;
 /** On top of the north wall. */
-export const SIGN = { text: "AGENT FACTORY", size: 0.92 };
+export const SIGN = { text: "OBRADOIRO", size: 0.92 };
 
 export function chair() {
   const parts = new Parts()

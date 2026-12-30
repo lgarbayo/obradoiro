@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Agent, AgentStatus, Report } from "@agent-factory/protocol";
+import type { Agent, AgentStatus, Report } from "@obradoiro/protocol";
 import { z } from "zod";
 import type { Courier, Hub } from "../hub.ts";
 import { describeTool, short } from "./describe.ts";

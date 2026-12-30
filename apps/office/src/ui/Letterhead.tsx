@@ -1,6 +1,6 @@
-import type { FactoryState, Office, Report } from "@agent-factory/protocol";
-import type { Link } from "../factory.ts";
+import type { Office, Report, WorkshopState } from "@obradoiro/protocol";
 import { visitOffice } from "../view.ts";
+import type { Link } from "../workshop.ts";
 import { count, toolOf } from "./words.ts";
 
 /** Which office this is, and the way to the others. */
@@ -12,7 +12,7 @@ export function Letterhead({
   onReview,
 }: {
   office: Office | undefined;
-  state: FactoryState;
+  state: WorkshopState;
   link: Link;
   /** The reports that are waiting for you, in any office. */
   waiting: Report[];
@@ -40,7 +40,7 @@ export function Letterhead({
             ))}
           </select>
         ) : (
-          <h1>{office?.title ?? "Agent Factory"}</h1>
+          <h1>{office?.title ?? "Obradoiro"}</h1>
         )}
         {office && <p>{[office.project, toolOf(office)].filter(Boolean).join(" · ")}</p>}
       </div>

@@ -2,14 +2,14 @@ import {
   type Agent,
   type Delivery,
   type Envelope,
-  emptyFactory,
-  type FactoryEvent,
-  type FactoryState,
+  emptyWorkshop,
   type Office,
   type Report,
   reduce,
   type Verdict,
-} from "@agent-factory/protocol";
+  type WorkshopEvent,
+  type WorkshopState,
+} from "@obradoiro/protocol";
 
 export interface Settings {
   /** Who gives the verdict on finished work: you, or the CEO without asking. */
@@ -24,7 +24,7 @@ export interface Decision {
 /** Everything the hub needs to pick up where it left off. */
 export interface Saved {
   seq: number;
-  state: FactoryState;
+  state: WorkshopState;
   settings: Settings;
 }
 
@@ -56,14 +56,14 @@ export class ReviewError extends Error {
   }
 }
 
-type SubmittedReport = Extract<FactoryEvent, { type: "report.submitted" }>["report"];
+type SubmittedReport = Extract<WorkshopEvent, { type: "report.submitted" }>["report"];
 
 /**
- * Keeps the state of the factory, tells everyone who listens when it changes, and makes agents
+ * Keeps the state of the workshop, tells everyone who listens when it changes, and makes agents
  * wait for your verdict when they can.
  */
 export class Hub {
-  #state: FactoryState;
+  #state: WorkshopState;
   #seq: number;
   #settings: Settings;
   readonly #now: () => number;
@@ -82,7 +82,7 @@ export class Hub {
     holdMs = 10 * 60_000,
     graceMs = 2 * 60_000,
   }: HubOptions = {}) {
-    this.#state = saved?.state ?? emptyFactory();
+    this.#state = saved?.state ?? emptyWorkshop();
     this.#seq = saved?.seq ?? 0;
     this.#settings = saved?.settings ?? { review: "you" };
     this.#now = now;
@@ -94,7 +94,7 @@ export class Hub {
     }
   }
 
-  get state(): FactoryState {
+  get state(): WorkshopState {
     return this.#state;
   }
 
@@ -120,7 +120,7 @@ export class Hub {
   }
 
   /** Takes in an event. Returns false when it changes nothing. */
-  publish(event: FactoryEvent, at = this.#now()): boolean {
+  publish(event: WorkshopEvent, at = this.#now()): boolean {
     const next = reduce(this.#state, { at, event });
     if (next === this.#state) return false;
     this.#state = next;

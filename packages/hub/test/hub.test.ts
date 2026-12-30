@@ -1,13 +1,13 @@
-import type { FactoryEvent } from "@agent-factory/protocol";
+import type { WorkshopEvent } from "@obradoiro/protocol";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Change, Hub, type HubOptions } from "../src/hub.ts";
 
-const open: FactoryEvent = {
+const open: WorkshopEvent = {
   type: "office.opened",
   office: { id: "o1", title: "Launch the website", source: "test" },
   ceo: { id: "ceo" },
 };
-const hire: FactoryEvent = {
+const hire: WorkshopEvent = {
   type: "agent.hired",
   officeId: "o1",
   agent: { id: "a", name: "Landing page" },

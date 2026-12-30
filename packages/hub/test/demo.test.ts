@@ -1,4 +1,4 @@
-import { latestReport } from "@agent-factory/protocol";
+import { latestReport } from "@obradoiro/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { playDemo } from "../src/demo.ts";
 import { Hub } from "../src/hub.ts";

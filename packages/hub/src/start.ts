@@ -36,12 +36,12 @@ export interface Running {
 export class AlreadyOpenError extends Error {
   readonly link: string;
   constructor(link: string) {
-    super("Agent Factory is already open.");
+    super("Obradoiro is already open.");
     this.link = link;
   }
 }
 
-/** Opens the factory: restores the last state, starts listening and keeps everything saved. */
+/** Opens the workshop: restores the last state, starts listening and keeps everything saved. */
 export async function start({
   port = DEFAULT_PORT,
   host = "127.0.0.1",

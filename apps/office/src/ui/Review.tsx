@@ -1,7 +1,7 @@
-import type { Agent, Office, Report, Verdict } from "@agent-factory/protocol";
+import type { Agent, Office, Report, Verdict } from "@obradoiro/protocol";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { configure, send, useFactory } from "../factory.ts";
 import { openFile } from "../view.ts";
+import { configure, send, useWorkshop } from "../workshop.ts";
 import { called, minutesLeft, toolOf } from "./words.ts";
 
 /** Your verdict. Always at hand while a report is waiting for it. */
@@ -21,7 +21,7 @@ export function Review({
   const [isSending, setSending] = useState(false);
   const [complaint, setComplaint] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
-  const isReachable = useFactory(({ couriers }) => couriers.includes(office.source));
+  const isReachable = useWorkshop(({ couriers }) => couriers.includes(office.source));
 
   const settle = async (verdict: Verdict) => {
     const feedback = verdict === "changes_requested" ? notes.trim() : undefined;
@@ -88,7 +88,7 @@ export function Review({
 
 /** Whether work goes through you at all. */
 export function WhoReviews() {
-  const { review } = useFactory(({ settings }) => settings);
+  const { review } = useWorkshop(({ settings }) => settings);
   const [complaint, setComplaint] = useState<string>();
   const choose = (choice: typeof review) => {
     setComplaint(undefined);

@@ -1,4 +1,4 @@
-import type { Agent } from "@agent-factory/protocol";
+import type { Agent } from "@obradoiro/protocol";
 import { openFile } from "../view.ts";
 import { Hood } from "./Hood.tsx";
 import { doing, isOver, needsYou } from "./words.ts";

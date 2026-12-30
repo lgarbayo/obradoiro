@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { Activity } from "@agent-factory/protocol";
+import type { Activity } from "@obradoiro/protocol";
 
 type Input = Record<string, unknown>;
 

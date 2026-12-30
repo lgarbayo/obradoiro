@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Office, Report } from "@agent-factory/protocol";
+import type { Agent, AgentStatus, Office, Report } from "@obradoiro/protocol";
 
 const STATUS: Record<AgentStatus, string> = {
   working: "Working",

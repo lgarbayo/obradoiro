@@ -31,7 +31,7 @@ type Groups = { matcher?: string; hooks?: Handler[] }[];
 type Settings = { hooks?: Record<string, Groups> } & Record<string, unknown>;
 
 const SCRIPT = "hook.mjs";
-const BACKUP = ".before-agent-factory";
+const BACKUP = ".before-obradoiro";
 /** Longer than the hub ever keeps an agent waiting. */
 const REVIEW_SECONDS = 15 * 60;
 /** For how long a CEO at rest can be woken up. */

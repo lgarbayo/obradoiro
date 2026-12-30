@@ -1,10 +1,5 @@
-import type { FactoryEvent, Verdict } from "@agent-factory/protocol";
-import {
-  emptyFactory,
-  type FactoryState,
-  latestReport,
-  reduce,
-} from "@agent-factory/protocol/state";
+import type { Verdict, WorkshopEvent } from "@obradoiro/protocol";
+import { emptyWorkshop, latestReport, reduce, type WorkshopState } from "@obradoiro/protocol/state";
 import { describe, expect, test } from "vitest";
 import { Company } from "../src/sim/company.ts";
 import type { Point } from "../src/sim/layout.ts";
@@ -13,29 +8,29 @@ import type { Person } from "../src/sim/person.ts";
 const officeId = "office";
 const FRAME = 1 / 30;
 
-const opened: FactoryEvent = {
+const opened: WorkshopEvent = {
   type: "office.opened",
   office: { id: officeId, title: "Office", source: "test" },
   ceo: { id: "ceo" },
 };
-const hired = (id: string): FactoryEvent => ({
+const hired = (id: string): WorkshopEvent => ({
   type: "agent.hired",
   officeId,
   agent: { id, name: `Task ${id}` },
 });
-const does = (agentId: string, kind: "write" | "read" | "think"): FactoryEvent => ({
+const does = (agentId: string, kind: "write" | "read" | "think"): WorkshopEvent => ({
   type: "agent.activity",
   officeId,
   agentId,
   activity: { kind, label: "Something" },
 });
-const turned = (agentId: string, status: "waiting" | "stopped" | "working"): FactoryEvent => ({
+const turned = (agentId: string, status: "waiting" | "stopped" | "working"): WorkshopEvent => ({
   type: "agent.status",
   officeId,
   agentId,
   status,
 });
-const reported = (agentId: string, round = 1): FactoryEvent => ({
+const reported = (agentId: string, round = 1): WorkshopEvent => ({
   type: "report.submitted",
   officeId,
   report: { id: `${agentId}-${round}`, agentId, outcome: "success", summary: "Done." },
@@ -44,7 +39,7 @@ const reviewed = (
   reportId: string,
   verdict: Verdict = "approved",
   delivery: "agent" | "none" = "none",
-): FactoryEvent => ({
+): WorkshopEvent => ({
   type: "report.reviewed",
   officeId,
   reportId,
@@ -55,20 +50,20 @@ const reviewed = (
 
 /** An office with its clock, to make things happen in it. */
 class World {
-  state: FactoryState = emptyFactory();
+  state: WorkshopState = emptyWorkshop();
   now = 1_000_000;
   readonly company: Company;
 
-  constructor(...events: FactoryEvent[]) {
+  constructor(...events: WorkshopEvent[]) {
     this.#apply(events);
     this.company = new Company(this.state, officeId, () => this.now);
   }
 
-  #apply(events: FactoryEvent[]): void {
+  #apply(events: WorkshopEvent[]): void {
     for (const event of events) this.state = reduce(this.state, { at: ++this.now, event });
   }
 
-  happens(...events: FactoryEvent[]): this {
+  happens(...events: WorkshopEvent[]): this {
     this.#apply(events);
     this.company.sync(this.state);
     return this;
@@ -174,7 +169,7 @@ describe("a new employee", () => {
 
   test("shows with their body what they are doing for real", () => {
     const world = new World(opened, hired("a"));
-    const poseAfter = (event: FactoryEvent) => {
+    const poseAfter = (event: WorkshopEvent) => {
       world.happens(event).passes(0.1);
       return world.who("a").pose;
     };
@@ -403,7 +398,7 @@ test.each(Array.from({ length: 40 }, (_, seed) => seed))(
       const id = crew.length ? pick(crew) : "";
       const report = latestReport(world.state, id);
       const round = (report?.round ?? 0) + 1;
-      const events: (() => FactoryEvent | FactoryEvent[])[] = [
+      const events: (() => WorkshopEvent | WorkshopEvent[])[] = [
         () => {
           crew.push(`p${crew.length}`);
           return hired(`p${crew.length - 1}`);

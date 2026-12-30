@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * What can happen in a factory. Connectors translate whatever their tool says into these events,
+ * What can happen in a workshop. Connectors translate whatever their tool says into these events,
  * and everything else (the hub, the office, the demo) only knows about them.
  *
  * Ids are opaque and chosen by the source. They only have to be unique and stable.
@@ -42,7 +42,7 @@ export const verdict = z.enum(["approved", "changes_requested"]);
  */
 export const delivery = z.enum(["agent", "ceo", "queued", "none"]);
 
-export const factoryEvent = z.discriminatedUnion("type", [
+export const workshopEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("office.opened"),
     office: z.object({
@@ -131,7 +131,7 @@ export const factoryEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("report.delivered"), officeId: id, reportId: id }),
 ]);
 
-export type FactoryEvent = z.infer<typeof factoryEvent>;
+export type WorkshopEvent = z.infer<typeof workshopEvent>;
 export type ActivityKind = z.infer<typeof activityKind>;
 export type Activity = z.infer<typeof activity>;
 export type Verdict = z.infer<typeof verdict>;
@@ -142,5 +142,5 @@ export interface Envelope {
   seq: number;
   /** When it happened, in epoch milliseconds. */
   at: number;
-  event: FactoryEvent;
+  event: WorkshopEvent;
 }

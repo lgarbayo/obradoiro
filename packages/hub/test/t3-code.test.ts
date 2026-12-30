@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { latestReport } from "@agent-factory/protocol";
+import { latestReport } from "@obradoiro/protocol";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { notesForAgent, notesForCeo } from "../src/connectors/notes.ts";
 import { followT3, T3Reader } from "../src/connectors/t3-code.ts";

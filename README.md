@@ -1,11 +1,11 @@
-# Agent Factory
+# Obradoiro
 
-Your coding agents as a company you can watch.
+The workshop where your coding agents work.
 
 ![An office drawn in ink. Three employees are at their desks, one is resting on the sofa and a new one is coming out of the hiring machine. The CEO is in the meeting room with somebody who has finished, and the next one waits outside.](.github/media/office.png)
 
 If you work with an orchestrator that launches other agents, you already run a small company: one
-boss, a few specialists, work going out and coming back. Agent Factory draws it as a live 3D office.
+boss, a few specialists, work going out and coming back. Obradoiro draws it as a live 3D office.
 
 - **The CEO is your orchestrator.** Every prompt you send is an instruction to the CEO.
 - **Every agent it launches is an employee.** It gets hired, briefed, given a desk, and you see what it
@@ -14,6 +14,8 @@ boss, a few specialists, work going out and coming back. Agent Factory draws it 
   you read the result. Approve it, or say what to change and it goes back to the agent.
 
 It is meant to work with whatever you use to run agents, not with one tool.
+
+_Obradoiro_ is the Galician word for the workshop of a craftsperson. Say it _oh-bra-DOY-ro_.
 
 ## Status
 
@@ -29,17 +31,18 @@ Early work, built in small versions. All of these are in:
 | v0.5    | The review loop: approve or request changes from the meeting room |
 | v0.6    | A setup in one command, which connects every tool on your machine |
 | v0.7    | T3 Code threads launched by another thread are its employees too  |
+| v0.8    | A name of its own: Obradoiro                                      |
 
 ## Get started
 
-Agent Factory is an app of its own. You need it once on your computer, however many projects you have,
+Obradoiro is an app of its own. You need it once on your computer, however many projects you have,
 and there is nothing to add to any of them.
 
 **1. Set it up, once.** On the computer where your agents run, with Node 22.18 or newer:
 
 ```sh
-git clone https://github.com/lgarbayo/agent-factory.git
-cd agent-factory
+git clone https://github.com/lgarbayo/obradoiro.git
+cd obradoiro
 npm run setup
 ```
 
@@ -86,7 +89,7 @@ If you would rather not check everything, click on the CEO and let them approve 
 ## Connect your agents
 
 The setup connects every tool it finds on the machine. If you install another one later, run just that
-part again, with the factory open or closed:
+part again, with the office open or closed:
 
 ```sh
 npm start -- connect
@@ -97,13 +100,13 @@ npm start -- connect
 
 **T3 Code** comes in on its own. Every thread you open is an office while it is working or has given
 work to others. Its employees are the sub-agents it uses and the threads it launches, and those can have
-sub-agents of their own. Agent Factory reads its database and never writes to it. What you say about a
+sub-agents of their own. Obradoiro reads its database and never writes to it. What you say about a
 report goes out as a message: straight to a launched thread, and for a sub-agent, to the thread that
 gave it the work.
 
 **Claude Code and Codex** come in through hooks. They are added to your own settings
 (`~/.claude/settings.json` and `~/.codex/hooks.json`), next to whatever you have there, and a copy of
-the file is kept. They do nothing while the factory is closed. Claude Code notices them right away,
+the file is kept. They do nothing while the office is closed. Claude Code notices them right away,
 even in a conversation that is already open. Codex needs your word first: open a new one, and trust the
 hooks it asks you about. Until then it skips them.
 
@@ -117,7 +120,7 @@ them at the end of its next turn.
 ```sh
 hub() {
   curl -s "http://localhost:4517/api/$1" -d "$2" -H "content-type: application/json" \
-    -H "authorization: Bearer $(cat ~/.agent-factory/token)"
+    -H "authorization: Bearer $(cat ~/.obradoiro/token)"
 }
 
 hub events '[

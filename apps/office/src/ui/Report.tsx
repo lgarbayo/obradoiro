@@ -1,4 +1,4 @@
-import type { Agent, Report as ReportData } from "@agent-factory/protocol";
+import type { Agent, Report as ReportData } from "@obradoiro/protocol";
 import { useState } from "react";
 import { Prose } from "./Prose.tsx";
 import { called, whatBecameOf } from "./words.ts";

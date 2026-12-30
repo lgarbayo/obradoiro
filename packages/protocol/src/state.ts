@@ -1,7 +1,7 @@
-import type { Activity, Delivery, Envelope, FactoryEvent, Verdict } from "./events.ts";
+import type { Activity, Delivery, Envelope, Verdict, WorkshopEvent } from "./events.ts";
 
 /**
- * The factory at one moment. The hub and the office run the same reducer over the same events, so
+ * The workshop at one moment. The hub and the office run the same reducer over the same events, so
  * the office only needs a snapshot and then the events that follow it.
  *
  * Nothing here loads the schemas, so the browser can import it on its own.
@@ -73,19 +73,19 @@ export interface Report {
   delivery?: Delivery;
 }
 
-export interface FactoryState {
+export interface WorkshopState {
   offices: Record<string, Office>;
   agents: Record<string, Agent>;
   reports: Record<string, Report>;
 }
 
-export const emptyFactory = (): FactoryState => ({ offices: {}, agents: {}, reports: {} });
+export const emptyWorkshop = (): WorkshopState => ({ offices: {}, agents: {}, reports: {} });
 
 /**
  * Applies one event. Events that refer to something unknown, or that change nothing, return the
  * same state object, so callers can tell them apart with `===`.
  */
-export function reduce(state: FactoryState, { at, event }: Omit<Envelope, "seq">): FactoryState {
+export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq">): WorkshopState {
   switch (event.type) {
     case "office.opened":
       return openOffice(state, at, event);
@@ -190,7 +190,7 @@ export function reduce(state: FactoryState, { at, event }: Omit<Envelope, "seq">
 }
 
 /** The newest report of an agent, if it has handed one in. */
-export function latestReport(state: FactoryState, agentId: string): Report | undefined {
+export function latestReport(state: WorkshopState, agentId: string): Report | undefined {
   let latest: Report | undefined;
   for (const report of Object.values(state.reports)) {
     if (report.agentId === agentId && report.round > (latest?.round ?? 0)) latest = report;
@@ -199,7 +199,7 @@ export function latestReport(state: FactoryState, agentId: string): Report | und
 }
 
 /** Who gets your notes about somebody's work: they do, or else the first one above them who can. */
-export function carrierOf(state: FactoryState, agent: Agent): Agent {
+export function carrierOf(state: WorkshopState, agent: Agent): Agent {
   let carrier = agent;
   while (!carrier.isReachable) {
     const manager = state.agents[carrier.managerId ?? ""];
@@ -209,9 +209,9 @@ export function carrierOf(state: FactoryState, agent: Agent): Agent {
   return carrier;
 }
 
-type Of<T extends FactoryEvent["type"]> = Extract<FactoryEvent, { type: T }>;
+type Of<T extends WorkshopEvent["type"]> = Extract<WorkshopEvent, { type: T }>;
 
-function openOffice(state: FactoryState, at: number, event: Of<"office.opened">): FactoryState {
+function openOffice(state: WorkshopState, at: number, event: Of<"office.opened">): WorkshopState {
   const { office, ceo } = event;
   const known = state.offices[office.id];
   if (known) {
@@ -247,7 +247,7 @@ function openOffice(state: FactoryState, at: number, event: Of<"office.opened">)
   };
 }
 
-function hire(state: FactoryState, at: number, event: Of<"agent.hired">): FactoryState {
+function hire(state: WorkshopState, at: number, event: Of<"agent.hired">): WorkshopState {
   const office = state.offices[event.officeId];
   if (!office) return state;
   const { managerId, ...details } = event.agent;
@@ -286,7 +286,7 @@ function hire(state: FactoryState, at: number, event: Of<"agent.hired">): Factor
   return touch(hired, office.id, at);
 }
 
-function submit(state: FactoryState, at: number, event: Of<"report.submitted">): FactoryState {
+function submit(state: WorkshopState, at: number, event: Of<"report.submitted">): WorkshopState {
   const { report } = event;
   const agent = state.agents[report.agentId];
   if (!agent || agent.officeId !== event.officeId || agent.managerId === null) return state;
@@ -318,7 +318,7 @@ function submit(state: FactoryState, at: number, event: Of<"report.submitted">):
   );
 }
 
-function review(state: FactoryState, at: number, event: Of<"report.reviewed">): FactoryState {
+function review(state: WorkshopState, at: number, event: Of<"report.reviewed">): WorkshopState {
   const report = state.reports[event.reportId];
   if (!report || report.officeId !== event.officeId || report.status !== "pending") return state;
   const reviewed = putReport(state, {
@@ -350,7 +350,7 @@ function review(state: FactoryState, at: number, event: Of<"report.reviewed">): 
   );
 }
 
-function employee(state: FactoryState, event: { officeId: string; agentId: string }) {
+function employee(state: WorkshopState, event: { officeId: string; agentId: string }) {
   const agent = state.agents[event.agentId];
   return agent?.officeId === event.officeId ? agent : undefined;
 }
@@ -363,23 +363,23 @@ function patch<T extends object>(target: T, values: Partial<T>): T {
   return changed.length ? { ...target, ...Object.fromEntries(changed) } : target;
 }
 
-const putOffice = (state: FactoryState, office: Office): FactoryState => ({
+const putOffice = (state: WorkshopState, office: Office): WorkshopState => ({
   ...state,
   offices: { ...state.offices, [office.id]: office },
 });
 
-const putAgent = (state: FactoryState, agent: Agent): FactoryState => ({
+const putAgent = (state: WorkshopState, agent: Agent): WorkshopState => ({
   ...state,
   agents: { ...state.agents, [agent.id]: agent },
 });
 
-const putReport = (state: FactoryState, report: Report): FactoryState => ({
+const putReport = (state: WorkshopState, report: Report): WorkshopState => ({
   ...state,
   reports: { ...state.reports, [report.id]: report },
 });
 
 /** Notes that something happened in an office. Old news does not make it older. */
-function touch(state: FactoryState, officeId: string, at: number): FactoryState {
+function touch(state: WorkshopState, officeId: string, at: number): WorkshopState {
   const office = state.offices[officeId];
   if (!office) return state;
   return putOffice(state, { ...office, updatedAt: Math.max(office.updatedAt, at) });

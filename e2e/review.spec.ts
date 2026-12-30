@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openHome, playDemo, type Running, start } from "@agent-factory/hub";
+import { openHome, playDemo, type Running, start } from "@obradoiro/hub";
 import { expect, test } from "@playwright/test";
 
 const REVIEW = /^Review \d+ reports?$/;
 
 /** The whole thing, from the hub to the page, with the company of the demo. */
 let home: string;
-let factory: Running;
+let workshop: Running;
 let stop: () => void;
 let complaints: string[];
 
@@ -16,14 +16,14 @@ test.beforeEach(async ({ page }) => {
   complaints = [];
   page.on("pageerror", (error) => complaints.push(error.message));
   page.on("console", (message) => message.type() === "error" && complaints.push(message.text()));
-  home = mkdtempSync(join(tmpdir(), "agent-factory-e2e-"));
-  factory = await start({ port: 0, home: openHome(home) });
-  stop = playDemo(factory.hub, { speed: 6 });
-  await page.goto(factory.link);
+  home = mkdtempSync(join(tmpdir(), "obradoiro-e2e-"));
+  workshop = await start({ port: 0, home: openHome(home) });
+  stop = playDemo(workshop.hub, { speed: 6 });
+  await page.goto(workshop.link);
 });
 test.afterEach(async () => {
   stop();
-  await factory.close();
+  await workshop.close();
   rmSync(home, { recursive: true });
 });
 
@@ -61,6 +61,6 @@ test("the CEO can check the work instead of you", async ({ page }) => {
     .click();
   await page.getByRole("radio", { name: /^The CEO/ }).check();
   await expect(review).toHaveCount(0);
-  expect(factory.hub.settings.review).toBe("ceo");
+  expect(workshop.hub.settings.review).toBe("ceo");
   expect(complaints).toEqual([]);
 });

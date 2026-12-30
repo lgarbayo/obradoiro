@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { latestReport } from "@agent-factory/protocol";
+import { latestReport } from "@obradoiro/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { connect } from "../src/connectors/install.ts";
 import { type Home, openHome } from "../src/home.ts";
@@ -10,7 +10,7 @@ import { type Running, start } from "../src/start.ts";
 
 let dir: string;
 let home: Home;
-let factory: Running;
+let workshop: Running;
 
 /** Runs the script the way Claude Code does. */
 const step = (event: string, input: object = {}, ...args: string[]) =>
@@ -35,14 +35,14 @@ const step = (event: string, input: object = {}, ...args: string[]) =>
   });
 const finish = (message: string) =>
   step("SubagentStop", { agent_id: "a1", agent_type: "Explore", last_assistant_message: message });
-const report = () => latestReport(factory.hub.state, "claude:a1");
-const ceo = () => factory.hub.state.agents["claude:s1:ceo"];
+const report = () => latestReport(workshop.hub.state, "claude:a1");
+const ceo = () => workshop.hub.state.agents["claude:s1:ceo"];
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "script-"));
   home = openHome(join(dir, "home"));
   connect("claude", home, { dir, version: "2.1.400" });
-  factory = await start({ port: 0, home, webRoot: dir });
+  workshop = await start({ port: 0, home, webRoot: dir });
   mkdirSync(join(dir, "s1", "subagents"), { recursive: true });
   writeFileSync(
     join(dir, "s1", "subagents", "agent-a1.meta.json"),
@@ -51,7 +51,7 @@ beforeEach(async () => {
   await step("SubagentStart", { agent_id: "a1", agent_type: "Explore" });
 });
 afterEach(async () => {
-  await factory.close();
+  await workshop.close();
   rmSync(dir, { recursive: true });
 });
 
@@ -59,10 +59,10 @@ afterEach(async () => {
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
 test("an agent that finishes hears what you think, and so does a CEO at rest", async () => {
-  const leave = factory.hub.enter();
+  const leave = workshop.hub.enter();
   const waiting = finish("Nothing here.");
   await vi.waitFor(() => expect(report()?.summary).toBe("Nothing here."), 5000);
-  await factory.hub.review(report()?.id ?? "", {
+  await workshop.hub.review(report()?.id ?? "", {
     verdict: "changes_requested",
     feedback: "Look again",
   });
@@ -76,7 +76,7 @@ test("an agent that finishes hears what you think, and so does a CEO at rest", a
   await step("UserPromptSubmit", { prompt: "How is it going?" });
   const resting = step("Stop", { background_tasks: [] }, "wait");
   await vi.waitFor(() => expect(ceo()?.status).toBe("idle"), 5000);
-  const { delivery } = await factory.hub.review(report()?.id ?? "", {
+  const { delivery } = await workshop.hub.review(report()?.id ?? "", {
     verdict: "changes_requested",
     feedback: "Say where",
   });
@@ -87,10 +87,10 @@ test("an agent that finishes hears what you think, and so does a CEO at rest", a
 });
 
 test("a closed office never gets in the way", async () => {
-  const leave = factory.hub.enter();
+  const leave = workshop.hub.enter();
   const waiting = finish("Done.");
   await vi.waitFor(() => expect(report()).toBeDefined(), 5000);
-  await factory.close();
+  await workshop.close();
   leave();
   expect(await waiting).toEqual({ code: 0, out: "", err: "" });
   expect(await finish("Done.")).toEqual({ code: 0, out: "", err: "" });

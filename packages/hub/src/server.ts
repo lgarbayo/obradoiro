@@ -3,7 +3,7 @@ import { createReadStream, statSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer as createHttpServer } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { factoryEvent } from "@agent-factory/protocol";
+import { workshopEvent } from "@obradoiro/protocol";
 import { z } from "zod";
 import { type Hub, ReviewError } from "./hub.ts";
 
@@ -18,7 +18,7 @@ export interface ServerOptions {
 /** Handles a JSON request. Whatever it returns is sent back as JSON. */
 export type Route = (body: unknown, context: { signal: AbortSignal }) => unknown;
 
-const COOKIE = "agent_factory";
+const COOKIE = "obradoiro";
 const MAX_BODY = 8 * 1024 * 1024;
 const HEARTBEAT_MS = 15_000;
 
@@ -45,7 +45,7 @@ const reportBody = z.object({
     summary: z.string().max(200_000),
   }),
 });
-const eventsBody = z.array(factoryEvent).max(1000);
+const eventsBody = z.array(workshopEvent).max(1000);
 
 /**
  * The hub over HTTP. Every request for data needs the token, as a cookie or a bearer: notes you
@@ -93,7 +93,7 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
 
       if (path === "/api/health") return sendJson(response, 200, { ok: true });
       if (!isAuthorized(request, token)) {
-        throw new HttpError(401, "Open the link that agent-factory printed when it started.");
+        throw new HttpError(401, "Open the link that obradoiro printed when it started.");
       }
       if (reading && path === "/api/stream") {
         return stream(hub, response, url.searchParams.has("watching"));

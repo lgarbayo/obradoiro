@@ -74,7 +74,7 @@ describe("connecting Claude Code", () => {
     const once = read(claudeFile);
     expect(connect("claude", home, options()).backup).toBeUndefined();
     expect(read(claudeFile)).toEqual(once);
-    expect(read(`${claudeFile}.before-agent-factory`)).toEqual(mine);
+    expect(read(`${claudeFile}.before-obradoiro`)).toEqual(mine);
   });
 
   test("never keeps an old version waiting", () => {

@@ -1,4 +1,4 @@
-import type { ActivityKind, FactoryEvent } from "@agent-factory/protocol";
+import type { ActivityKind, WorkshopEvent } from "@obradoiro/protocol";
 import type { Hub } from "./hub.ts";
 
 /**
@@ -228,7 +228,7 @@ export interface DemoOptions {
 export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void {
   const over = new AbortController();
   const { signal } = over;
-  const tell = (event: FactoryEvent) => {
+  const tell = (event: WorkshopEvent) => {
     if (!signal.aborted) hub.publish(event);
   };
   const wait = (seconds: number) =>
@@ -314,7 +314,7 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
   return () => over.abort();
 }
 
-const busy = (agentId: string, kind: ActivityKind, label: string): FactoryEvent => ({
+const busy = (agentId: string, kind: ActivityKind, label: string): WorkshopEvent => ({
   type: "agent.activity",
   officeId: OFFICE,
   agentId,

@@ -10,13 +10,13 @@ import { setUp } from "./setup.ts";
 import { AlreadyOpenError, DEFAULT_PORT, start } from "./start.ts";
 
 const HELP = `
-Agent Factory: your coding agents as a company you can watch.
+Obradoiro: the workshop where your coding agents work.
 
 Usage
-  agent-factory [options]          Open the factory and leave it running
-  agent-factory connect [tool]     Connect every tool on this machine, or only one:
-                                   claude or codex
-  agent-factory disconnect [tool]  Undo it
+  obradoiro [options]          Open the office and leave it running
+  obradoiro connect [tool]     Connect every tool on this machine, or only one:
+                               claude or codex
+  obradoiro disconnect [tool]  Undo it
 
 Options
   --demo             Watch a made-up company at work. Your own office is left alone
@@ -45,20 +45,22 @@ async function main(): Promise<void> {
   }
 
   // The demo gets a home of its own, which is gone when it closes.
-  const demoHome = values.demo ? mkdtempSync(join(tmpdir(), "agent-factory-demo-")) : undefined;
+  const demoHome = values.demo ? mkdtempSync(join(tmpdir(), "obradoiro-demo-")) : undefined;
   if (demoHome) process.once("exit", () => rmSync(demoHome, { recursive: true, force: true }));
 
-  const factory = await start({
+  const workshop = await start({
     port: values.port === undefined ? undefined : Number(values.port),
     host: values.host,
     home: openHome(demoHome),
   });
-  const leave = values.demo ? playDemo(factory.hub) : await followT3(factory.hub);
-  console.log(`\n  Agent Factory is open\n\n  ${factory.link}\n`);
-  if (factory.links.length) {
-    console.log(["From your other devices:", ...factory.links, ""].map((x) => `  ${x}`).join("\n"));
+  const leave = values.demo ? playDemo(workshop.hub) : await followT3(workshop.hub);
+  console.log(`\n  Obradoiro is open\n\n  ${workshop.link}\n`);
+  if (workshop.links.length) {
+    console.log(
+      ["From your other devices:", ...workshop.links, ""].map((x) => `  ${x}`).join("\n"),
+    );
   }
-  if (factory.isExposed) {
+  if (workshop.isExposed) {
     console.log(
       "  Careful: this machine is on the internet, and now the office is too. To open it",
     );
@@ -76,7 +78,7 @@ async function main(): Promise<void> {
 
   const close = async () => {
     leave?.();
-    await factory.close();
+    await workshop.close();
     process.exit(0);
   };
   process.once("SIGINT", close);
@@ -85,7 +87,7 @@ async function main(): Promise<void> {
 
 main().catch((error: Error & { code?: string }) => {
   if (error instanceof AlreadyOpenError) {
-    console.log(`\n  Agent Factory is already open\n\n  ${error.link}\n`);
+    console.log(`\n  Obradoiro is already open\n\n  ${error.link}\n`);
     return;
   }
   const busy = error.code === "EADDRINUSE";

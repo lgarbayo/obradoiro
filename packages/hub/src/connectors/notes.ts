@@ -1,4 +1,4 @@
-import type { Agent } from "@agent-factory/protocol";
+import type { Agent } from "@obradoiro/protocol";
 
 /** For the agent that did the work and is still there. */
 export const notesForAgent = (feedback: string) =>

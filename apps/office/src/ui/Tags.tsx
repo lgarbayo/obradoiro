@@ -1,4 +1,4 @@
-import type { Agent } from "@agent-factory/protocol";
+import type { Agent } from "@obradoiro/protocol";
 import type { RefObject } from "react";
 import { doing, isOver, needsYou } from "./words.ts";
 

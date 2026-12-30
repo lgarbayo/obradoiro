@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type Activity, carrierOf, type FactoryEvent, latestReport } from "@agent-factory/protocol";
+import { type Activity, carrierOf, latestReport, type WorkshopEvent } from "@obradoiro/protocol";
 import type { Courier, Hub } from "../hub.ts";
 import { describeCommand, describeTool, hostOf, short } from "./describe.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
@@ -398,7 +398,7 @@ export class T3Reader {
 
   #handIn(
     officeId: string,
-    report: Extract<FactoryEvent, { type: "report.submitted" }>["report"],
+    report: Extract<WorkshopEvent, { type: "report.submitted" }>["report"],
     at: number,
   ): void {
     this.#hub.publish({ type: "report.submitted", officeId, report }, at);

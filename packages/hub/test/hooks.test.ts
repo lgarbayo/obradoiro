@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { latestReport } from "@agent-factory/protocol";
+import { latestReport } from "@obradoiro/protocol";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FrontDesk, type HookCall, yourWords } from "../src/connectors/hooks.ts";
 import { Hub } from "../src/hub.ts";

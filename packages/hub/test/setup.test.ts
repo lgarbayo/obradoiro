@@ -46,11 +46,11 @@ test("one command connects everything there is, and another undoes it", async ()
   expect(connected.text).toMatch(/T3 Code +Connected/);
   expect(connected.text).toMatch(/Claude Code +Connected/);
   expect(connected.text).toMatch(/Codex +One step left: open a new Codex/);
-  expect(connected.text).toContain(at(".codex", "hooks.json.before-agent-factory"));
+  expect(connected.text).toContain(at(".codex", "hooks.json.before-obradoiro"));
   expect(connected.text).toContain("This goes for all your projects");
   expect(connected.text).toContain("Now open the office: npm start");
   expect(read(".claude", "settings.json")).toContain("asyncRewake");
-  expect(read(".codex", "hooks.json")).toContain(at(".agent-factory", "hook.mjs"));
+  expect(read(".codex", "hooks.json")).toContain(at(".obradoiro", "hook.mjs"));
 
   const disconnected = await run("disconnect");
   expect(disconnected.code).toBe(0);
@@ -88,10 +88,10 @@ test("trouble with one does not leave the others out", async () => {
 test("you can choose one, and get the link if the office is open", async () => {
   mkdirSync(at(".claude"));
   mkdirSync(at(".codex"));
-  const factory = await start({ port: 0, home: openHome(at(".agent-factory")), webRoot: dir });
+  const workshop = await start({ port: 0, home: openHome(at(".obradoiro")), webRoot: dir });
   const { text } = await run("connect", "claude");
-  await factory.close();
-  expect(text).toContain(`The office is open: ${factory.link}`);
+  await workshop.close();
+  expect(text).toContain(`The office is open: ${workshop.link}`);
   expect(text).toContain("npm start -- disconnect claude");
   expect(text).not.toContain("Codex");
   expect(existsSync(at(".codex", "hooks.json"))).toBe(false);

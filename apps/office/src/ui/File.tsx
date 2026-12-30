@@ -1,5 +1,5 @@
-import type { Agent, FactoryState, Office } from "@agent-factory/protocol";
-import { carrierOf } from "@agent-factory/protocol/state";
+import type { Agent, Office, WorkshopState } from "@obradoiro/protocol";
+import { carrierOf } from "@obradoiro/protocol/state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { waitingReports } from "../offices.ts";
 import { openFile } from "../view.ts";
@@ -16,7 +16,7 @@ export function File({
 }: {
   agent: Agent;
   office: Office;
-  state: FactoryState;
+  state: WorkshopState;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const now = useNow();

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-factory/office",
+  "name": "@obradoiro/office",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@agent-factory/protocol": "0.0.0",
+    "@obradoiro/protocol": "0.0.0",
     "@fontsource/departure-mono": "6.0.0",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",

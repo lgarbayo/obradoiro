@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { follow, type Link, useFactory } from "./factory.ts";
 import type { Insets } from "./office/Camera.tsx";
 import { Scene } from "./office/Scene.tsx";
 import { currentOffice, waitingReports } from "./offices.ts";
@@ -9,17 +8,18 @@ import { Letterhead } from "./ui/Letterhead.tsx";
 import { Staff } from "./ui/Staff.tsx";
 import { Tags } from "./ui/Tags.tsx";
 import { openFile, useView, visitOffice } from "./view.ts";
+import { follow, type Link, useWorkshop } from "./workshop.ts";
 
 export function App() {
   useEffect(follow, []);
-  const { state, link } = useFactory();
+  const { state, link } = useWorkshop();
   const { officeId, personId } = useView();
   const office = currentOffice(state, officeId);
   const tags = useRef(new Map<string, HTMLElement>());
 
   const waiting = useMemo(() => waitingReports(state), [state]);
   useEffect(() => {
-    const title = office ? `${office.title} · Agent Factory` : "Agent Factory";
+    const title = office ? `${office.title} · Obradoiro` : "Obradoiro";
     document.title = waiting.length ? `(${waiting.length}) ${title}` : title;
   }, [office, waiting]);
 
@@ -29,7 +29,7 @@ export function App() {
     if (id && id !== officeId) visitOffice(id);
   }, [id, officeId]);
   // The company outlives every change of state: people walk from where they are.
-  const company = useMemo(() => new Company(useFactory.getState().state, id), [id]);
+  const company = useMemo(() => new Company(useWorkshop.getState().state, id), [id]);
   useEffect(() => company.sync(state), [company, state]);
 
   const staff = useMemo(() => (office ? staffOf(state, office) : []), [state, office]);
@@ -90,10 +90,10 @@ function Notice({ link }: { link: Link }) {
   if (link !== "open") {
     const [title, text] = {
       lost: [
-        "The factory is closed",
-        "Run npm start in the folder of Agent Factory. This page opens by itself.",
+        "The office is closed",
+        "Run npm start in the folder of Obradoiro. This page opens by itself.",
       ],
-      locked: ["This door is locked", "Open the link that Agent Factory printed when it started."],
+      locked: ["This door is locked", "Open the link that Obradoiro printed when it started."],
     }[link];
     return (
       <section className="notice">
@@ -107,7 +107,7 @@ function Notice({ link }: { link: Link }) {
       <h2>Nobody has come in yet</h2>
       <p>
         Talk to your agents as always, in any of your projects, and their office opens here. If you
-        have not connected your tools yet, run this in the folder of Agent Factory:
+        have not connected your tools yet, run this in the folder of Obradoiro:
       </p>
       <p>
         <code>npm start -- connect</code>
