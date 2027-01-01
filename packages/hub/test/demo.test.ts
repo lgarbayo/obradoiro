@@ -50,3 +50,15 @@ test("with everything approved, the CEO gets the next project", async () => {
   await vi.advanceTimersByTimeAsync(20_000);
   expect(employees(hub).length).toBeGreaterThan(6);
 });
+
+test("whoever is let go does not come back", async () => {
+  const hub = new Hub();
+  stop = playDemo(hub);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const [first] = employees(hub);
+  expect(first?.status).toBe("working");
+  await hub.dismiss(first?.id ?? "");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(hub.state.agents[first?.id ?? ""]?.status).toBe("dismissed");
+  expect(employees(hub)).toHaveLength(6);
+});

@@ -14,9 +14,10 @@ import type { Activity, Delivery, Envelope, PlanStep, Verdict, WorkshopEvent } f
  * - `done` / `failed`: the report has been reviewed.
  * - `stopped`: ended without a report, because somebody cancelled it.
  * - `idle`: a CEO with nothing to do.
+ * - `dismissed`: you let them go. They are only here so that nobody hires them again by mistake.
  */
 export type AgentStatus =
-  "working" | "waiting" | "reporting" | "done" | "failed" | "stopped" | "idle";
+  "working" | "waiting" | "reporting" | "done" | "failed" | "stopped" | "idle" | "dismissed";
 
 export interface Office {
   id: string;
@@ -204,6 +205,9 @@ export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq"
       return putAgent(state, { ...agent, plan: event.plan });
     }
 
+    case "agent.dismissed":
+      return dismiss(state, at, event);
+
     case "report.submitted":
       return submit(state, at, event);
 
@@ -235,6 +239,20 @@ export function latestReport(state: WorkshopState, agentId: string): Report | un
     if (report.agentId === agentId && report.round > (latest?.round ?? 0)) latest = report;
   }
   return latest;
+}
+
+/** Everybody who works for somebody, and for those who work for them. */
+export function teamOf(state: WorkshopState, agentId: string): Agent[] {
+  const everybody = Object.values(state.agents);
+  const team: Agent[] = [];
+  for (let bosses = new Set([agentId]); bosses.size > 0; ) {
+    const next = everybody.filter(
+      (agent) => bosses.has(agent.managerId ?? "") && !team.includes(agent),
+    );
+    team.push(...next);
+    bosses = new Set(next.map(({ id }) => id));
+  }
+  return team;
 }
 
 /** Who gets your notes about somebody's work: they do, or else the first one above them who can. */
@@ -293,8 +311,8 @@ function hire(state: WorkshopState, at: number, event: Of<"agent.hired">): Works
   const known = state.agents[details.id];
   if (known) {
     if (known.officeId !== office.id || known.managerId === null) return state;
-    const { name, role, model, brief } = details;
-    const back = patch(known, { name, role, model, brief });
+    const { name, role, model, brief, isReachable } = details;
+    const back = patch(known, { name, role, model, brief, isReachable });
     if (known.status === "working") return back === known ? state : putAgent(state, back);
     return touch(
       putAgent(state, {
@@ -330,7 +348,7 @@ function submit(state: WorkshopState, at: number, event: Of<"report.submitted">)
   const { report } = event;
   const agent = state.agents[report.agentId];
   if (!agent || agent.officeId !== event.officeId || agent.managerId === null) return state;
-  if (state.reports[report.id]) return state;
+  if (agent.status === "dismissed" || state.reports[report.id]) return state;
   const last = latestReport(state, agent.id);
   const round = (last?.round ?? 0) + 1;
   const current =
@@ -390,9 +408,27 @@ function review(state: WorkshopState, at: number, event: Of<"report.reviewed">):
   );
 }
 
+/** Nothing is left of them but who they were, in case they come back. */
+function dismiss(state: WorkshopState, at: number, event: Of<"agent.dismissed">): WorkshopState {
+  const agent = employee(state, event);
+  if (!agent || agent.managerId === null) return state;
+  const { brief: _brief, log: _log, plan: _plan, isReachable: _isReachable, ...known } = agent;
+  const reports = Object.entries(state.reports).filter(([, report]) => report.agentId !== agent.id);
+  return touch(
+    putAgent(
+      { ...state, reports: Object.fromEntries(reports) },
+      { ...known, status: "dismissed", activity: null, updatedAt: at, finishedAt: at },
+    ),
+    event.officeId,
+    at,
+  );
+}
+
+/** Whoever an event is about, if they are still in the company. */
 function employee(state: WorkshopState, event: { officeId: string; agentId: string }) {
   const agent = state.agents[event.agentId];
-  return agent?.officeId === event.officeId ? agent : undefined;
+  const isHere = agent?.officeId === event.officeId && agent.status !== "dismissed";
+  return isHere ? agent : undefined;
 }
 
 /** A plan that is all done says nothing about what comes next. */

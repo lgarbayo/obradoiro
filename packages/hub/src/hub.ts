@@ -8,7 +8,7 @@ import type {
   WorkshopEvent,
   WorkshopState,
 } from "@obradoiro/protocol";
-import { emptyWorkshop, reduce } from "@obradoiro/protocol/state";
+import { emptyWorkshop, reduce, teamOf } from "@obradoiro/protocol/state";
 
 export interface Settings {
   /** Who gives the verdict on finished work: you, or the CEO without asking. */
@@ -30,13 +30,25 @@ export interface Saved {
 export type Change =
   { type: "event"; envelope: Envelope } | { type: "settings"; settings: Settings };
 
-/** Takes your notes to an orchestrator. Throws when they could not be delivered. */
-export type Courier = (notes: {
+interface Somebody {
   office: Office;
   agent: Agent;
-  report: Report;
-  feedback: string;
-}) => Promise<Delivery>;
+}
+
+/**
+ * What can be done from here in the tool that an office runs in. Whatever its connector cannot do
+ * is left out, and what goes wrong is thrown with a message that you will read.
+ */
+export interface Controls {
+  /** Takes your notes about a report to whoever can do something about them. */
+  notes?: (about: Somebody & { report: Report; feedback: string }) => Promise<Delivery>;
+  /** Stops somebody who is working. What they were doing is lost. */
+  stop?: (who: Somebody) => Promise<void>;
+  /** They do not stop until the next time they use a tool. */
+  stopsLater?: boolean;
+}
+
+export type Ability = "notes" | "stop" | "stop-later";
 
 export interface HubOptions {
   saved?: Saved;
@@ -47,9 +59,15 @@ export interface HubOptions {
   graceMs?: number;
 }
 
-export class ReviewError extends Error {
+/** Something you asked for could not be done. The message says why. */
+export class RefusedError extends Error {
+  /**
+   * - `unknown`: it is about something that is not here any more.
+   * - `settled`: it has already been done.
+   * - `undelivered`: the tool could not do it.
+   */
   readonly reason: "unknown" | "settled" | "undelivered";
-  constructor(reason: ReviewError["reason"], message: string, options?: ErrorOptions) {
+  constructor(reason: RefusedError["reason"], message: string, options?: ErrorOptions) {
     super(message, options);
     this.reason = reason;
   }
@@ -69,7 +87,7 @@ export class Hub {
   readonly #holdMs: number;
   readonly #graceMs: number;
   readonly #listeners = new Set<(change: Change) => void>();
-  readonly #couriers = new Map<string, Courier>();
+  readonly #controls = new Map<string, Controls>();
   readonly #holds = new Map<string, (decision: Decision | null) => void>();
   readonly #reviewing = new Set<string>();
   #viewers = 0;
@@ -138,14 +156,16 @@ export class Hub {
     }
   }
 
-  /** Registers how notes travel back to orchestrators that run in a given tool. */
-  addCourier(source: string, courier: Courier): void {
-    this.#couriers.set(source, courier);
+  /** Registers what can be done in a tool, by the source of its offices. */
+  addControls(source: string, controls: Controls): void {
+    this.#controls.set(source, controls);
   }
 
-  /** The tools whose orchestrators can get your notes. */
-  get couriers(): string[] {
-    return [...this.#couriers.keys()];
+  /** What can be done in each tool. */
+  get abilities(): Record<string, Ability[]> {
+    return Object.fromEntries(
+      [...this.#controls].map(([source, all]) => [source, abilitiesOf(all)]),
+    );
   }
 
   configure(settings: Partial<Settings>): void {
@@ -209,10 +229,10 @@ export class Hub {
     const agent = this.#state.agents[report?.agentId ?? ""];
     const office = this.#state.offices[report?.officeId ?? ""];
     if (!report || !agent || !office) {
-      throw new ReviewError("unknown", "That report is not in the office any more.");
+      throw new RefusedError("unknown", "That report is not in the office any more.");
     }
     if (report.status !== "pending" || this.#reviewing.has(reportId)) {
-      throw new ReviewError("settled", "That report has already been reviewed.");
+      throw new RefusedError("settled", "That report has already been reviewed.");
     }
 
     let delivery: Delivery = "none";
@@ -222,19 +242,64 @@ export class Hub {
       hold({ verdict: decision.verdict, feedback });
       if (decision.verdict === "changes_requested") delivery = "agent";
     } else if (decision.verdict === "changes_requested") {
-      const courier = this.#couriers.get(office.source);
+      const controls = this.#controls.get(office.source);
       this.#reviewing.add(reportId);
       try {
-        if (courier) delivery = await courier({ office, agent, report, feedback });
+        delivery = (await controls?.notes?.({ office, agent, report, feedback })) ?? "none";
       } catch (cause) {
-        const why = cause instanceof Error ? cause.message : String(cause);
-        throw new ReviewError("undelivered", `Your notes were not delivered. ${why}`, { cause });
+        throw new RefusedError("undelivered", `Your notes were not delivered. ${why(cause)}`, {
+          cause,
+        });
       } finally {
         this.#reviewing.delete(reportId);
       }
     }
     this.#settle(office.id, reportId, { verdict: decision.verdict, feedback }, "you", delivery);
     return this.#state.reports[reportId] ?? report;
+  }
+
+  /**
+   * Lets an employee go, and with them whoever works for them. Those who are still at it are really
+   * stopped first: if they cannot be, they stay. A CEO only drops what it is doing.
+   */
+  async dismiss(agentId: string): Promise<void> {
+    const agent = this.#state.agents[agentId];
+    const office = this.#state.offices[agent?.officeId ?? ""];
+    if (!agent || !office || agent.status === "dismissed") {
+      throw new RefusedError("unknown", "They are not in the office any more.");
+    }
+    try {
+      await this.#stop(office, agentId);
+    } catch (cause) {
+      throw new RefusedError("undelivered", `${nameOf(agent)} did not stop. ${why(cause)}`, {
+        cause,
+      });
+    }
+    if (agent.managerId === null) return;
+    this.#sendHome(agentId);
+    // They go with their boss, unless the tool lets them carry on without one.
+    for (const { id } of teamOf(this.#state, agentId)) {
+      await this.#stop(office, id).then(
+        () => this.#sendHome(id),
+        () => {},
+      );
+    }
+  }
+
+  async #stop(office: Office, agentId: string): Promise<void> {
+    const agent = this.#state.agents[agentId];
+    if (agent?.status !== "working" && agent?.status !== "waiting") return;
+    const stop = this.#controls.get(office.source)?.stop;
+    if (!stop) throw new Error("It can only be stopped where it runs.");
+    await stop({ office, agent });
+  }
+
+  #sendHome(agentId: string): void {
+    for (const { id, agentId: author } of Object.values(this.#state.reports)) {
+      if (author === agentId) this.#letGo(id);
+    }
+    const { officeId } = this.#state.agents[agentId] ?? {};
+    if (officeId) this.publish({ type: "agent.dismissed", officeId, agentId });
   }
 
   /** Lets every agent that is waiting for a verdict finish without one. */
@@ -278,3 +343,14 @@ export class Hub {
     for (const listener of this.#listeners) listener(change);
   }
 }
+
+function abilitiesOf({ notes, stop, stopsLater }: Controls): Ability[] {
+  const all: Ability[] = [];
+  if (notes) all.push("notes");
+  if (stop) all.push(stopsLater ? "stop-later" : "stop");
+  return all;
+}
+
+const why = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
+const nameOf = ({ managerId, name }: Agent) => (managerId === null ? "The CEO" : `“${name}”`);

@@ -97,6 +97,20 @@ export function isInstalled(tool: Tool, dir?: string): boolean {
   return onPath(tool).length > 0 || existsSync(dirname(settingsFile(tool, dir)));
 }
 
+/** Whether Claude Code looks before every step if it has to stop. */
+export function hasGuard(home: Home, dir?: string): boolean {
+  const script = join(home.dir, SCRIPT);
+  const file = settingsFile("claude", dir);
+  if (!existsSync(file)) return false;
+  const groups = readSettings(file)?.hooks?.PreToolUse ?? [];
+  return groups
+    .flatMap(({ hooks = [] }) => hooks)
+    .some(({ command, args }) => {
+      const words = [command, args ?? []].flat().join(" ");
+      return words.includes(script) && words.endsWith(" stop");
+    });
+}
+
 /** Keeps the script at the version of this hub, if any tool is using it. */
 export function refreshHook(home: Home): void {
   const script = join(home.dir, SCRIPT);
@@ -121,7 +135,7 @@ function claudeHooks(node: string, script: string, version = ""): Record<string,
   const tell = [{ hooks: [run({ async: true })] }];
   return {
     UserPromptSubmit: tell,
-    PreToolUse: tell,
+    PreToolUse: [...tell, { hooks: [claudeGuard(node, script) ?? run({}, "stop")] }],
     PostToolUse: [
       { matcher: "Agent|Task|AskUserQuestion|ExitPlanMode", hooks: [run({ async: true })] },
     ],
@@ -142,6 +156,17 @@ function claudeHooks(node: string, script: string, version = ""): Record<string,
       Interrupt: [{ hooks: [run()] }],
     }),
   };
+}
+
+/**
+ * The agent waits for this one on every step, so it does not even start Node unless there is
+ * somebody to stop. That takes a shell, which Windows may not have.
+ */
+function claudeGuard(node: string, script: string): Handler | undefined {
+  if (process.platform === "win32") return undefined;
+  const list = join(dirname(script), "stop.json");
+  const command = `[ ! -e "${list}" ] || "${node}" "${script}" claude-code stop`;
+  return { type: "command", command };
 }
 
 function codexHooks(node: string, script: string): Record<string, Groups> {

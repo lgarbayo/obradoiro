@@ -4,10 +4,11 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { waitingReports } from "../offices.ts";
 import { openFile } from "../view.ts";
 import { Hood } from "./Hood.tsx";
+import { LetGo } from "./LetGo.tsx";
 import { Reports } from "./Report.tsx";
 import { NextReport, Review, WhoReviews } from "./Review.tsx";
 import { Diary, Now, Plan } from "./Work.tsx";
-import { count, lasted, statusOf, toolOf } from "./words.ts";
+import { count, isBusy, lasted, statusOf, toolOf } from "./words.ts";
 
 /** Somebody's file: who they are, what they were asked to do, and what came out of it. */
 export function File({
@@ -21,6 +22,7 @@ export function File({
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const now = useNow();
+  const [leavingId, setLeavingId] = useState<string>();
   const boss = agent.number === 0;
   const reports = useMemo(
     () =>
@@ -33,8 +35,7 @@ export function File({
   const next = waitingReports(state).find(({ officeId }) => officeId === office.id);
   const nextAgent = state.agents[next?.agentId ?? ""];
   const carrier = carrierOf(state, agent);
-  // While they work, how it is going comes first. Afterwards, what came out of it.
-  const isBusy = agent.status === "working" || agent.status === "waiting";
+  const canLeave = !boss || isBusy(agent);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening another file moves the focus too.
   useEffect(() => close.current?.focus({ preventScroll: true }), [agent.id]);
@@ -55,10 +56,20 @@ export function File({
             {[agent.role, agent.provider, agent.model].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <button ref={close} type="button" className="close" onClick={() => openFile(null)}>
-          Close
-        </button>
+        <div className="ways">
+          <button ref={close} type="button" className="close" onClick={() => openFile(null)}>
+            Close
+          </button>
+          {canLeave && (
+            <button type="button" className="link" onClick={() => setLeavingId(agent.id)}>
+              {boss ? "Stop" : "Let go"}
+            </button>
+          )}
+        </div>
       </div>
+      {leavingId === agent.id && canLeave && (
+        <LetGo agent={agent} office={office} onDone={() => setLeavingId(undefined)} />
+      )}
 
       <div className="sheet">
         <dl className="figures">
@@ -77,7 +88,8 @@ export function File({
         )}
 
         {agent.plan?.length ? <Plan plan={agent.plan} /> : null}
-        {isBusy && <Diary agent={agent} />}
+        {/* While they work, how it is going comes first. Afterwards, what came out of it. */}
+        {isBusy(agent) && <Diary key={agent.id} agent={agent} />}
         <Reports agent={agent} reports={reports} carrier={carrier} />
         {agent.lastPrompt && (
           <section>
@@ -92,7 +104,7 @@ export function File({
             <p className="words">{agent.brief}</p>
           </section>
         )}
-        {!isBusy && <Diary agent={agent} />}
+        {!isBusy(agent) && <Diary key={agent.id} agent={agent} />}
       </div>
 
       {latest?.status === "pending" ? (

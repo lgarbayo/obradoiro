@@ -5,6 +5,7 @@ import {
   latestReport,
   type PlanStep,
   reduce,
+  teamOf,
   type WorkshopEvent,
   workshopEvent,
 } from "../src/index.ts";
@@ -258,6 +259,54 @@ describe("reports", () => {
     const state = play(open);
     expect(reduce(state, { at: 5, event: report("r", "ceo") })).toBe(state);
   });
+});
+
+describe("letting somebody go", () => {
+  const dismiss = (agentId: string): WorkshopEvent => ({
+    type: "agent.dismissed",
+    officeId: "o1",
+    agentId,
+  });
+  const state = play(open, hire("a", { brief: "Look" }), report("r", "a"), dismiss("a"));
+
+  test("leaves nothing of theirs behind", () => {
+    expect(state.agents.a).toMatchObject({ number: 1, status: "dismissed", finishedAt: 4000 });
+    expect(state.agents.a).not.toHaveProperty("brief");
+    expect(state.reports).toEqual({});
+  });
+
+  test("means that whatever else they do is ignored", () => {
+    for (const event of [
+      { type: "agent.status", officeId: "o1", agentId: "a", status: "working" },
+      {
+        type: "agent.activity",
+        officeId: "o1",
+        agentId: "a",
+        activity: { kind: "run", label: "Running" },
+      },
+      { type: "agent.planned", officeId: "o1", agentId: "a", plan: [] },
+      report("r2", "a"),
+      dismiss("a"),
+    ] as WorkshopEvent[]) {
+      expect(reduce(state, { at: 9000, event })).toBe(state);
+    }
+  });
+
+  test("can be taken back by hiring them again", () => {
+    const event = hire("a", { brief: "Look again" });
+    const { agents } = reduce(state, { at: 9000, event });
+    expect(agents.a).toMatchObject({ number: 1, status: "working", brief: "Look again" });
+  });
+
+  test("is not for the CEO", () => {
+    expect(reduce(state, { at: 9000, event: dismiss("ceo") })).toBe(state);
+  });
+});
+
+test("everybody who works for somebody is their team", () => {
+  const state = play(open, hire("a"), hire("b", { managerId: "a" }), hire("c", { managerId: "b" }));
+  expect(teamOf(state, "a").map(({ id }) => id)).toEqual(["b", "c"]);
+  expect(teamOf(state, "ceo")).toHaveLength(3);
 });
 
 test("events from outside are checked", () => {

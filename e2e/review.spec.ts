@@ -36,9 +36,9 @@ test("you can follow what somebody is doing", async ({ page }) => {
   await expect(file.getByRole("progressbar", { name: /^Plan/ })).toBeVisible();
   await expect(file.getByText("Put its three pages together")).toBeVisible();
 
-  const steps = file.getByRole("listitem");
-  await steps.getByText("Writing PaymentForm.tsx").first().click();
-  await expect(steps.locator("pre").first()).toContainText("PaymentForm.tsx");
+  const step = file.getByRole("listitem").filter({ hasText: "Writing PaymentForm.tsx" });
+  await step.getByText("Writing PaymentForm.tsx").click();
+  await expect(step.getByText("src/checkout/PaymentForm.tsx")).toBeVisible();
   expect(complaints).toEqual([]);
 });
 
@@ -59,6 +59,26 @@ test("work can be sent back, and approved the second time", async ({ page }) => 
   await expect(file.getByRole("heading", { name: "Report, round 2" })).toBeVisible();
   await file.getByRole("button", { name: "Approve" }).click();
   await expect(file).toContainText("You approved this");
+  expect(complaints).toEqual([]);
+});
+
+test("somebody can be let go, and does not come back", async ({ page }) => {
+  const staff = page.getByRole("navigation", { name: "Staff" });
+  const person = staff.getByRole("button", { name: /^Write end-to-end tests/ });
+  await person.click();
+  const file = page.getByRole("complementary", { name: "File of Write end-to-end tests" });
+  await file.getByRole("button", { name: "Let go" }).click();
+  const question = file.getByRole("alertdialog");
+  await expect(question).toContainText("whatever it has not handed in stays halfway");
+  await question.getByRole("button", { name: "Never mind" }).click();
+  await expect(question).toHaveCount(0);
+
+  await file.getByRole("button", { name: "Let go" }).click();
+  await question.getByRole("button", { name: "Let go" }).click();
+  await expect(file).toHaveCount(0);
+  await expect(person).toHaveCount(0);
+  await expect(staff.getByRole("button", { name: /^Review the new form/ })).toBeVisible();
+  await expect(person).toHaveCount(0);
   expect(complaints).toEqual([]);
 });
 

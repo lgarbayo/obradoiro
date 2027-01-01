@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { latestReport } from "@obradoiro/protocol";
@@ -12,26 +12,24 @@ let dir: string;
 let home: Home;
 let workshop: Running;
 
-/** Runs the script the way Claude Code does. */
-const step = (event: string, input: object = {}, ...args: string[]) =>
+/** Runs a hook the way Claude Code does. */
+const run = (command: string, args: string[], input: object) =>
   new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
-    const child = spawn(process.execPath, [join(home.dir, "hook.mjs"), "claude-code", ...args], {
-      env: { ...process.env, T3CODE_THREAD_ID: undefined },
-    });
+    const child = spawn(command, args, { env: { ...process.env, T3CODE_THREAD_ID: undefined } });
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk) => (out += chunk));
     child.stderr.on("data", (chunk) => (err += chunk));
     child.on("close", (code) => resolve({ code, out, err }));
-    child.stdin.end(
-      JSON.stringify({
-        hook_event_name: event,
-        session_id: "s1",
-        transcript_path: join(dir, "s1.jsonl"),
-        cwd: dir,
-        ...input,
-      }),
-    );
+    child.stdin.end(JSON.stringify(input));
+  });
+const step = (event: string, input: object = {}, ...args: string[]) =>
+  run(process.execPath, [join(home.dir, "hook.mjs"), "claude-code", ...args], {
+    hook_event_name: event,
+    session_id: "s1",
+    transcript_path: join(dir, "s1.jsonl"),
+    cwd: dir,
+    ...input,
   });
 const finish = (message: string) =>
   step("SubagentStop", { agent_id: "a1", agent_type: "Explore", last_assistant_message: message });
@@ -84,6 +82,22 @@ test("an agent that finishes hears what you think, and so does a CEO at rest", a
   const woken = await resting;
   expect(woken.code).toBe(2);
   expect(woken.err).toContain("Say where");
+});
+
+test("somebody who has to stop is stopped on their next step, and nobody else", async () => {
+  const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+  const { command } = settings.hooks.PreToolUse.at(-1).hooks[0];
+  const a1 = { hook_event_name: "PreToolUse", session_id: "s1", agent_id: "a1", tool_name: "Read" };
+  const check = async (input: object) => (await run("sh", ["-c", command], input)).out;
+  expect(await check(a1)).toBe("");
+
+  writeFileSync(join(home.dir, "stop.json"), JSON.stringify({ a1: Date.now() + 60_000, b2: 1 }));
+  expect(JSON.parse(await check(a1))).toMatchObject({
+    continue: false,
+    hookSpecificOutput: { permissionDecision: "deny" },
+  });
+  expect(await check({ ...a1, agent_id: "b2" })).toBe("");
+  expect(await check({ ...a1, agent_id: undefined })).toBe("");
 });
 
 test("a closed office never gets in the way", async () => {

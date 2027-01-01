@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { Guard } from "./connectors/guard.ts";
 import { FrontDesk, hookCall } from "./connectors/hooks.ts";
 import { refreshHook } from "./connectors/install.ts";
 import { announceHub, findHub, type Home, keepSaved, loadState, openHome } from "./home.ts";
@@ -54,7 +55,7 @@ export async function start({
 
   const hub = new Hub({ saved: loadState(home), ...options });
   hub.closeQuiet(QUIET_MS);
-  const desk = new FrontDesk(hub);
+  const desk = new FrontDesk(hub, { guard: new Guard(home) });
   const routes: Record<string, Route> = {
     "/api/hooks": (body, { signal }) => desk.answer(parse(hookCall, body), signal),
   };

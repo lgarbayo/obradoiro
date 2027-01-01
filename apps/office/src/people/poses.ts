@@ -23,6 +23,9 @@ export type PoseName =
   | "sip"
   | "phone";
 
+/** What people carry: a sheet of paper in the right hand, or a box with their things in both. */
+export type Load = "paper" | "box";
+
 export interface PoseInput {
   /** Seconds, already shifted per person so nobody moves in step. */
   time: number;
@@ -30,8 +33,7 @@ export interface PoseInput {
   since: number;
   /** Advances with the distance walked: one turn is two steps. */
   stride: number;
-  /** Holding a sheet of paper in the right hand. */
-  carrying: boolean;
+  carrying: Load | null;
   /** Head down. */
   glum: boolean;
 }
@@ -332,7 +334,9 @@ export function draw(name: PoseName, input: PoseInput, target: Pose): Pose {
   target.fill(0);
   const sketch = new Sketch(target);
   POSES[name](sketch, input);
-  if (input.carrying && !["ask", "cheer", "sulk"].includes(name)) {
+  if (input.carrying === "box") {
+    sketch.both("arm", -0.5, 0, 0.1).both("fore", -1.05, -0.2).both("hand", 0);
+  } else if (input.carrying && !["ask", "cheer", "sulk"].includes(name)) {
     sketch.turn("armR", -0.75, 0, 0.12).turn("foreR", -1.25, 0.35).turn("handR", 0.1);
   }
   if (input.glum && name !== "sulk") {

@@ -1,4 +1,4 @@
-import type { PoseName } from "../people/poses.ts";
+import type { Load, PoseName } from "../people/poses.ts";
 import type { Point, Seat, Spot } from "./layout.ts";
 import type { Floor } from "./nav.ts";
 
@@ -39,8 +39,7 @@ export class Person {
   since = 0;
   /** Goes up with the distance walked. */
   stride = 0;
-  /** Holding a sheet of paper. */
-  carrying = false;
+  carrying: Load | null = null;
   /** Having a bad day. */
   glum = false;
   /** Not out of the machine yet. */

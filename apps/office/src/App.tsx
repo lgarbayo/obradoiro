@@ -32,8 +32,19 @@ export function App() {
   const company = useMemo(() => new Company(useWorkshop.getState().state, id), [id]);
   useEffect(() => company.sync(state), [company, state]);
 
-  const staff = useMemo(() => (office ? staffOf(state, office) : []), [state, office]);
+  const everybody = useMemo(() => (office ? staffOf(state, office) : []), [state, office]);
+  // Whoever has been let go may still be on the way to the door, but is not one of them.
+  const staff = useMemo(
+    () => everybody.filter(({ status }) => status !== "dismissed"),
+    [everybody],
+  );
   const person = staff.find((agent) => agent.id === personId);
+  useSyncExternalStore(company.subscribe, () => company.version);
+  // You see them to the door.
+  const isLeaving = CAN_DRAW && !person && company.people.has(personId ?? "");
+  useEffect(() => {
+    if (personId && !person && !isLeaving) openFile(null);
+  }, [personId, person, isLeaving]);
   const insets = useInsets(person !== undefined);
 
   /** Opens whatever is in the meeting room or, if that is nothing of yours, what came in first. */
@@ -52,7 +63,7 @@ export function App() {
         {CAN_DRAW ? (
           <Scene
             company={company}
-            personId={person?.id ?? null}
+            personId={person || isLeaving ? personId : null}
             insets={insets}
             tags={tags}
             onPick={openFile}
@@ -61,7 +72,7 @@ export function App() {
           office && <Undrawn />
         )}
       </div>
-      <Tags staff={staff} tags={tags} />
+      <Tags staff={everybody} tags={tags} />
       <Letterhead office={office} state={state} link={link} waiting={waiting} onReview={review} />
       <Staff staff={staff} openId={personId} />
       {office && person && <File agent={person} office={office} state={state} />}

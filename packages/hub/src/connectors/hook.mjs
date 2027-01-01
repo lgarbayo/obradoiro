@@ -10,24 +10,53 @@ import { join } from "node:path";
 const at = Date.now();
 const [source, mode] = process.argv.slice(2);
 
-let input = "";
-for await (const chunk of process.stdin) input += chunk;
+let text = "";
+for await (const chunk of process.stdin) text += chunk;
 
 try {
-  const { url, token } = JSON.parse(readFileSync(join(import.meta.dirname, "hub.json"), "utf8"));
+  const input = JSON.parse(text);
+  if (mode === "stop") await stop(input);
+  else await tell(input);
+} catch {
+  // The office is closed.
+}
+
+async function tell(input) {
+  const { url, token } = read("hub.json");
   const call = {
     source,
     at,
     canWait: mode === "wait",
     thread: process.env.T3CODE_THREAD_ID,
-    input: JSON.parse(input),
+    input,
   };
   const { output, error, exitCode } = await ask(`${url}/api/hooks`, token, JSON.stringify(call));
   if (output) process.stdout.write(output);
   if (error) process.stderr.write(error);
   process.exitCode = exitCode ?? 0;
-} catch {
-  // The office is closed.
+}
+
+/** Only runs while there is somebody to stop. It may be this one, and it may be somebody else. */
+async function stop(input) {
+  const until = read("stop.json")[input.agent_id ?? input.session_id];
+  if (!(until > at)) return;
+  const reason = "The user has stopped this agent from Obradoiro.";
+  process.stdout.write(
+    JSON.stringify({
+      continue: false,
+      stopReason: reason,
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: reason,
+      },
+    }),
+  );
+  await tell({ ...input, hook_event_name: "Stopped" });
+}
+
+function read(file) {
+  return JSON.parse(readFileSync(join(import.meta.dirname, file), "utf8"));
 }
 
 /** The answer can take minutes: it may be waiting for somebody to read a report. */

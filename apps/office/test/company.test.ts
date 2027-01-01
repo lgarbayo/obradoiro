@@ -217,7 +217,7 @@ describe("finished work", () => {
     world.happens(reported("a"));
     const told = world.passes(20, () => world.who("a").speech?.text === "It's done!");
     expect(told).toBe(true);
-    expect(world.who("a").carrying).toBe(true);
+    expect(world.who("a").carrying).toBe("paper");
     const presented = world.passes(20, () => world.who("a").pose === "talkSeated");
     expect(presented, world.map).toBe(true);
     expect(world.who("ceo").pose).toBe("listen");
@@ -330,6 +330,29 @@ describe("leaving", () => {
     world.happens(hired("c"));
     expect(world.passes(30, () => world.isAtDesk("c"))).toBe(true);
     expect(world.who("c").isAt(seat)).toBe(true);
+  });
+
+  test("whoever is let go packs their things first, wherever they are", () => {
+    const world = new World(opened, hired("a"), hired("b"), reported("b"));
+    world.passes(5);
+    world.happens(
+      { type: "agent.dismissed", officeId, agentId: "a" },
+      { type: "agent.dismissed", officeId, agentId: "b" },
+    );
+    const withBox = new Set<string>();
+    const areGone = world.passes(60, () => {
+      for (const { id, carrying } of world.company.people.values()) {
+        if (carrying === "box") withBox.add(id);
+      }
+      return world.company.people.size === 1;
+    });
+    expect(areGone, world.map).toBe(true);
+    expect([...withBox].sort()).toEqual(["a", "b"]);
+    world.passes(20);
+    expect(world.company.meeting).toBeNull();
+
+    world.happens(hired("a"));
+    expect(world.passes(40, () => world.isAtDesk("a") && !world.who("a").carrying)).toBe(true);
   });
 
   test("whoever is called back comes in through the door", () => {

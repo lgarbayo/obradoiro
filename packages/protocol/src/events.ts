@@ -116,6 +116,8 @@ export const workshopEvent = z.discriminatedUnion("type", [
     status: settableStatus,
   }),
   z.object({ type: z.literal("agent.activity"), officeId: id, agentId: id, activity }),
+  /** You have let an employee go. Whatever else it does is ignored, unless it is hired again. */
+  z.object({ type: z.literal("agent.dismissed"), officeId: id, agentId: id }),
   /** What an agent means to do, and how far it has got. The whole plan every time. */
   z.object({
     type: z.literal("agent.planned"),

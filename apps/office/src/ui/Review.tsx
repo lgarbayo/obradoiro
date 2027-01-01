@@ -21,7 +21,7 @@ export function Review({
   const [isSending, setSending] = useState(false);
   const [complaint, setComplaint] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
-  const isReachable = useWorkshop(({ couriers }) => couriers.includes(office.source));
+  const isReachable = useWorkshop(({ abilities }) => abilities[office.source]?.includes("notes"));
 
   const settle = async (verdict: Verdict) => {
     const feedback = verdict === "changes_requested" ? notes.trim() : undefined;

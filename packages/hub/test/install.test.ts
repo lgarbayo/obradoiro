@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { connect, disconnect } from "../src/connectors/install.ts";
+import { connect, disconnect, hasGuard } from "../src/connectors/install.ts";
 import { type Home, openHome } from "../src/home.ts";
 
 let dir: string;
@@ -53,6 +53,14 @@ describe("connecting Claude Code", () => {
     });
     expect(disconnect("claude", home, options())).toEqual({ file: claudeFile, found: true });
     expect(existsSync(claudeFile)).toBe(false);
+  });
+
+  test("has somebody look at every step if it has to stop", () => {
+    expect(hasGuard(home, options().dir)).toBe(false);
+    connect("claude", home, options());
+    expect(hasGuard(home, options().dir)).toBe(true);
+    disconnect("claude", home, options());
+    expect(hasGuard(home, options().dir)).toBe(false);
   });
 
   test("leaves your own settings and hooks alone", () => {

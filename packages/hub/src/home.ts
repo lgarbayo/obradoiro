@@ -87,7 +87,7 @@ function read(file: string): string | undefined {
 }
 
 /** Replaces the file in one step, so a crash never leaves half of it. */
-function writePrivate(file: string, text: string): void {
+export function writePrivate(file: string, text: string): void {
   const draft = `${file}.${process.pid}.tmp`;
   writeFileSync(draft, text, { mode: 0o600 });
   renameSync(draft, file);

@@ -8,6 +8,7 @@ const STATUS: Record<AgentStatus, string> = {
   failed: "Failed",
   stopped: "Stopped",
   idle: "Waiting for you",
+  dismissed: "Let go",
 };
 
 export const statusOf = ({ status }: Agent) => STATUS[status];
@@ -17,7 +18,10 @@ export const needsYou = ({ status }: Agent) => status === "waiting" || status ==
 
 /** There is nothing left to do for them. */
 export const isOver = ({ status }: Agent) =>
-  status === "done" || status === "failed" || status === "stopped";
+  ["done", "failed", "stopped", "dismissed"].includes(status);
+
+/** In the middle of something. */
+export const isBusy = ({ status }: Agent) => status === "working" || status === "waiting";
 
 /** What somebody is up to. */
 export const sentence = (agent: Agent): string =>

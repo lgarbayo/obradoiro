@@ -138,6 +138,7 @@ class FakeT3 {
       result = null as string | null,
       thread = THREAD,
       completed = null as Date | null,
+      origin = "provider_native",
     } = {},
   ): void {
     this.#put(`${T}subagents`, {
@@ -150,6 +151,8 @@ class FakeT3 {
       completed_at: completed?.toISOString() ?? null,
       payload_json: {
         nativeTaskRef: { nativeId },
+        runId: `${thread}/1`,
+        origin,
         title,
         prompt: "Find it and fix it",
         model: "claude-haiku-5-5",
@@ -413,7 +416,7 @@ describe("a thread that launches others", () => {
     look();
     t3.run("menu", 1, "completed", { completed: at(35), answer: "Done" });
     look();
-    hub.addCourier("t3-code", async () => "agent");
+    hub.addControls("t3-code", { notes: async () => "agent" });
     await hub.review(`${MENU}@menu/1`, { verdict: "changes_requested", feedback: "Bigger" });
     look();
     expect(menu()?.status).toBe("working");
@@ -591,6 +594,95 @@ test("closes an office when its thread is settled", () => {
   t3.thread(THREAD, { settledAt: at(20).toISOString() });
   look();
   expect(hub.state.offices).toEqual({});
+});
+
+describe("from here", () => {
+  let real: FakeT3;
+  let orders: Record<string, unknown>[];
+  let clean: () => void;
+
+  beforeEach(async () => {
+    orders = [];
+    const dir = mkdtempSync(join(tmpdir(), "t3-"));
+    real = new FakeT3(join(dir, "statev2.sqlite"));
+    real.thread(THREAD);
+    real.run(THREAD, 1, "running");
+    real.helper("a1", "running");
+    real.launch("menu", THREAD);
+    const order = async (command: Record<string, unknown>) => void orders.push(command);
+    const stop = await followT3(hub, { dir, now: () => now, order });
+    clean = () => {
+      stop?.();
+      real.db.close();
+      rmSync(dir, { recursive: true });
+    };
+  });
+  afterEach(() => clean());
+  const statusOf = (agentId: string) => hub.state.agents[agentId]?.status;
+
+  test("a sub-agent is let go once T3 Code has stopped it", async () => {
+    const leaving = hub.dismiss("claude:a1");
+    await vi.waitFor(() => expect(orders).toHaveLength(1));
+    expect(orders).toEqual([
+      { type: "subagent.stop", threadId: THREAD, runId: `${THREAD}/1`, subagentId: "node:a1" },
+    ]);
+    expect(statusOf("claude:a1")).toBe("working");
+    real.helper("a1", "cancelled", { completed: at(31) });
+    await leaving;
+    expect(statusOf("claude:a1")).toBe("dismissed");
+  });
+
+  test("threads are interrupted, whoever runs them", async () => {
+    const stopAll = [hub.dismiss("t3-thread:menu"), hub.dismiss(`${OFFICE}:ceo`)];
+    await vi.waitFor(() => expect(orders).toHaveLength(2));
+    expect(orders).toEqual([
+      { type: "run.interrupt", threadId: "menu", runId: "menu/1" },
+      { type: "run.interrupt", threadId: THREAD, runId: `${THREAD}/1` },
+    ]);
+    real.run("menu", 1, "interrupted", { completed: at(31) });
+    real.run(THREAD, 1, "interrupted", { completed: at(31) });
+    await Promise.all(stopAll);
+    expect(statusOf("t3-thread:menu")).toBe("dismissed");
+  });
+
+  test("a sub-agent of T3 Code itself is a thread as well", async () => {
+    real.helper("a1", "running", { origin: "app_owned" });
+    real.thread("child:a1", { parent: THREAD });
+    real.run("child:a1", 1, "running");
+    const leaving = hub.dismiss("claude:a1");
+    await vi.waitFor(() => expect(orders).toHaveLength(1));
+    expect(orders[0]).toEqual({
+      type: "run.interrupt",
+      threadId: "child:a1",
+      runId: "child:a1/1",
+    });
+    real.run("child:a1", 1, "interrupted", { completed: at(31) });
+    await leaving;
+  });
+});
+
+test("whoever was let go only comes back when they are called back", () => {
+  t3.thread(THREAD);
+  t3.run(THREAD, 1, "running");
+  t3.helper("a1", "running");
+  t3.launch("menu", THREAD);
+  look();
+  for (const agentId of ["claude:a1", "t3-thread:menu"]) {
+    hub.publish({ type: "agent.dismissed", officeId: OFFICE, agentId });
+  }
+  const both = () =>
+    ["claude:a1", "t3-thread:menu"].map((agentId) => hub.state.agents[agentId]?.status);
+  t3.helper("a1", "cancelled", { completed: at(31) });
+  t3.run("menu", 1, "completed", { completed: at(31), answer: "Done anyway" });
+  look();
+  look();
+  expect(both()).toEqual(["dismissed", "dismissed"]);
+  expect(hub.state.reports).toEqual({});
+
+  t3.helper("a1", "running");
+  t3.run("menu", 2, "running");
+  look();
+  expect(both()).toEqual(["working", "working"]);
 });
 
 describe("your notes", () => {

@@ -120,7 +120,11 @@ describe("events", () => {
     const first = (await stream.next()).value;
     expect(first).toMatchObject({
       event: "snapshot",
-      data: { seq: 0, settings: { review: "you" }, couriers: ["claude-code", "codex"] },
+      data: {
+        seq: 0,
+        settings: { review: "you" },
+        abilities: { "claude-code": ["notes", "stop-later"], codex: ["notes"] },
+      },
     });
     expect(workshop.hub.viewers).toBe(1);
 
@@ -191,6 +195,19 @@ describe("reviews", () => {
     });
     expect(workshop.hub.state.reports.r?.status).toBe("approved");
   });
+});
+
+test("people can be let go, unless the tool has no way to stop them", async () => {
+  await post("/api/events", events);
+  const dismiss = () => post("/api/dismissals", { agentId: "a" });
+  const refused = await dismiss();
+  expect(refused.status).toBe(502);
+  expect(await refused.json()).toMatchObject({ error: expect.stringContaining("did not stop") });
+
+  workshop.hub.addControls("test", { stop: async () => {} });
+  expect((await dismiss()).status).toBe(200);
+  expect(workshop.hub.state.agents.a?.status).toBe("dismissed");
+  expect((await dismiss()).status).toBe(404);
 });
 
 describe("the web page", () => {

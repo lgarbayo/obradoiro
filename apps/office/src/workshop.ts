@@ -1,3 +1,4 @@
+import type { Ability } from "@obradoiro/hub/hub";
 import type { Verdict } from "@obradoiro/protocol";
 import { emptyWorkshop, type WorkshopState } from "@obradoiro/protocol/state";
 import { create } from "zustand";
@@ -19,8 +20,8 @@ interface Workshop {
   seq: number;
   state: WorkshopState;
   settings: Settings;
-  /** The tools whose orchestrators can get your notes. */
-  couriers: string[];
+  /** What can be done from here in each tool. */
+  abilities: Record<string, Ability[]>;
 }
 
 /** The workshop as the hub tells it. */
@@ -29,7 +30,7 @@ export const useWorkshop = create<Workshop>(() => ({
   seq: 0,
   state: emptyWorkshop(),
   settings: { review: "you" },
-  couriers: [],
+  abilities: {},
 }));
 
 /** The way to a hub. Whatever is asked of it throws with a message that can be shown. */
@@ -38,6 +39,7 @@ export interface Line {
   follow(): () => void;
   review(reportId: string, verdict: Verdict, feedback?: string): Promise<unknown>;
   configure(change: Partial<Settings>): Promise<unknown>;
+  dismiss(agentId: string): Promise<unknown>;
 }
 
 let line: Line;
@@ -51,6 +53,9 @@ export const follow = () => line.follow();
 
 /** Your verdict on a report. */
 export const review: Line["review"] = (...verdict) => line.review(...verdict);
+
+/** Lets an employee go, or stops the CEO. */
+export const dismiss: Line["dismiss"] = (agentId) => line.dismiss(agentId);
 
 /** Changes the settings. It shows at once, and goes back to how it was if the hub says no. */
 export async function configure(change: Partial<Settings>): Promise<void> {

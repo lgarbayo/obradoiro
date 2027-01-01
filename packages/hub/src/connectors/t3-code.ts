@@ -1,10 +1,10 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Activity, carrierOf, latestReport, type WorkshopEvent } from "@obradoiro/protocol";
-import type { Courier, Hub } from "../hub.ts";
+import type { Controls, Hub } from "../hub.ts";
 import {
   describeChange,
   describeCommand,
@@ -15,6 +15,7 @@ import {
 } from "./describe.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
 import { planOf } from "./plan.ts";
+import { runT3, T3Line } from "./t3-line.ts";
 
 /**
  * T3 Code keeps its threads in a SQLite file. This reads it, and never writes to it: every thread
@@ -27,6 +28,8 @@ export const T3_CODE = "t3-code";
 const EVERY_MS = 800;
 /** Threads quiet for longer than this are left out. */
 const RECENT_MS = 24 * 60 * 60_000;
+/** How long somebody may take to stop. */
+const STOP_MS = 10_000;
 /** How far back to go in the work of somebody seen for the first time. */
 const LOOK_BACK = 80;
 const TABLE = "orchestration_v2_projection_";
@@ -98,6 +101,12 @@ interface ItemRow {
   complaint: string | null;
 }
 
+interface RunOf {
+  runId: string;
+  /** Who runs it: the tool of its boss, or T3 Code itself. */
+  origin: string | null;
+}
+
 /** How far somebody's work has been read. */
 interface Bookmark {
   ordinal: number;
@@ -110,7 +119,9 @@ export interface T3Options {
   dir?: string;
   now?: () => number;
   /** Sends a message to a thread. */
-  send?: (threadId: string, message: string) => Promise<void>;
+  send?: (threadId: string, message: string) => Promise<unknown>;
+  /** Has something done to a thread. */
+  order?: (command: Record<string, unknown>) => Promise<unknown>;
 }
 
 export const findT3 = (
@@ -128,7 +139,20 @@ export async function followT3(
   const file = findT3(options.dir);
   if (!file) return undefined;
   const reader = new T3Reader(hub, await open(file), options.now);
-  hub.addCourier(T3_CODE, courier(hub, options.send ?? sendWithCli));
+  const line = new T3Line(dirname(file));
+  const { send = sendWithCli, order = (command) => line.order(command) } = options;
+  hub.addControls(T3_CODE, {
+    notes: bringNotes(hub, send),
+    stop: async ({ office, agent }) => {
+      const command = reader.howToStop(office.id, agent.id);
+      if (!command) return;
+      await order(command);
+      for (let left = STOP_MS; reader.howToStop(office.id, agent.id); left -= 200) {
+        if (left <= 0) throw new Error("T3 Code knows, but it is still working.");
+        await sleep(200);
+      }
+    },
+  });
 
   let complained = false;
   const look = () => {
@@ -189,6 +213,8 @@ export class T3Reader {
   /** What was seen the last time, by agent id. */
   readonly #seen = new Map<string, State>();
   readonly #bookmarks = new Map<string, Bookmark>();
+  /** What T3 Code calls each sub-agent, by agent id. */
+  readonly #helpers = new Map<string, string>();
   /** The threads that each thread has launched. */
   #launched = new Map<string, ThreadRow[]>();
   #version: unknown;
@@ -202,6 +228,35 @@ export class T3Reader {
 
   close(): void {
     this.#db.close();
+  }
+
+  /** The order that stops somebody, or undefined when there is nothing to stop. */
+  howToStop(officeId: string, agentId: string): Record<string, unknown> | undefined {
+    const helperId = this.#helpers.get(agentId);
+    if (helperId === undefined) {
+      const isLaunched = agentId.startsWith(LAUNCHED);
+      return this.#howToInterrupt(
+        isLaunched ? agentId.slice(LAUNCHED.length) : officeId.slice(PREFIX.length),
+      );
+    }
+    const [helper] = this.#all<{ threadId: string; childId: string; status: string } & RunOf>(
+      `select thread_id as threadId, child_thread_id as childId, status,
+        json_extract(payload_json, '$.runId') as runId,
+        json_extract(payload_json, '$.origin') as origin
+      from ${TABLE}subagents where subagent_id = ?`,
+      helperId,
+    );
+    if (!helper || isOver(helperState(helper.status))) return undefined;
+    // These are threads that T3 Code runs itself, so they stop like any other.
+    if (helper.origin === "app_owned") return this.#howToInterrupt(helper.childId);
+    const { threadId, runId } = helper;
+    return { type: "subagent.stop", threadId, runId, subagentId: helperId };
+  }
+
+  #howToInterrupt(threadId: string): Record<string, unknown> | undefined {
+    const run = this.#lastRun(threadId);
+    if (!run || isOver(helperState(run.status))) return undefined;
+    return { type: "run.interrupt", threadId, runId: run.id };
   }
 
   look(): void {
@@ -314,6 +369,7 @@ export class T3Reader {
     for (const helper of helpers) {
       const { id, provider, nativeId, childId } = helper;
       const agentId = nativeId ? agentIdOf(provider, nativeId) : `${PREFIX}${id}`;
+      this.#helpers.set(agentId, id);
       this.#follow(officeId, agentId, managerId, helper);
       // Sub-agents can have sub-agents of their own.
       if (childId) this.#visitHelpers(officeId, childId, agentId);
@@ -604,7 +660,7 @@ function helperState(status: string): State {
   }
 }
 
-const isOver = (state: string) => state === "done" || state === "failed" || state === "stopped";
+const isOver = (state: string) => ["done", "failed", "stopped", "dismissed"].includes(state);
 const isBusy = (status?: string) => status === "working" || status === "waiting";
 const isGoingOn = (status: string) =>
   ["pending", "running", "waiting", "in_progress"].includes(status);
@@ -620,8 +676,8 @@ function ceoState(run: string | null): "working" | "waiting" | "idle" {
  * Your notes travel as a message from you: to the thread that did the work or, for a sub-agent, to
  * the one that gave it out.
  */
-const courier =
-  (hub: Hub, send: NonNullable<T3Options["send"]>): Courier =>
+const bringNotes =
+  (hub: Hub, send: NonNullable<T3Options["send"]>): Controls["notes"] =>
   async ({ office, agent, feedback }) => {
     const carrier = carrierOf(hub.state, agent);
     // T3 Code would take the notes for the answer.
@@ -636,21 +692,8 @@ const courier =
     return isDirect ? "agent" : "ceo";
   };
 
-function sendWithCli(threadId: string, message: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "t3",
-      ["thread", "send", threadId, "-"],
-      { timeout: 30_000 },
-      (error, _output, complaint) => {
-        if (!error) return resolve();
-        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        reject(new Error(isMissing ? "The t3 command is not installed." : short(complaint, 300)));
-      },
-    );
-    child.stdin?.end(message);
-  });
-}
+const sendWithCli = (threadId: string, message: string) =>
+  runT3(["thread", "send", threadId, "-"], message);
 
 async function open(file: string): Promise<DatabaseSync> {
   // Node prints a warning the first time SQLite is used, and nobody can do anything about it.

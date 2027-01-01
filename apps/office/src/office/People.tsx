@@ -15,6 +15,13 @@ const PAPER = new Parts()
   .box([0.13, 0.012, 0.004], [-0.05, -0.02, 0.07], "ink", [0.5, 0, 0])
   .box([0.13, 0.012, 0.004], [-0.05, -0.07, 0.044], "ink", [0.5, 0, 0])
   .build();
+/** What they take home when they are let go. It hangs from the chest, between the hands. */
+const BOX = new Parts()
+  .box([0.4, 0.24, 0.28], [0, -0.03, 0.33])
+  .box([0.07, 0.16, 0.012], [-0.1, 0.15, 0.33], "ink", [0, 0, 0.14])
+  .cylinder(0.035, 0.07, [0.09, 0.2, 0.31], "ink")
+  .ball(0.065, [0.09, 0.31, 0.31], "accent")
+  .build();
 const MUG = new Parts().cylinder(0.042, 0.095, [0, -0.09, 0.055]).build();
 
 const heads = new WeakMap<Person, Vector3>();
@@ -54,11 +61,13 @@ function Somebody({
     [boss, person.number],
   );
   const poses = useMemo(() => ({ now: newPose(), next: newPose(), started: false }), []);
-  const { sheet, mug } = useMemo(() => {
+  const { sheet, mug, box } = useMemo(() => {
     const sheet = new Mesh(PAPER, plain);
     const mug = new Mesh(MUG, plain);
+    const box = new Mesh(BOX, plain);
     bones.handR.add(sheet, mug);
-    return { sheet, mug };
+    bones.spine.add(box);
+    return { sheet, mug, box };
   }, [bones]);
 
   useFrame((_, delta) => {
@@ -81,7 +90,8 @@ function Somebody({
     poses.started = true;
     apply(poses.now, bones);
     mesh.visible = !person.isHidden;
-    sheet.visible = person.carrying;
+    sheet.visible = person.carrying === "paper";
+    box.visible = person.carrying === "box";
     mug.visible = person.pose === "sip";
     mesh.position.set(person.x, person.y, person.z);
     mesh.rotation.y = person.yaw;

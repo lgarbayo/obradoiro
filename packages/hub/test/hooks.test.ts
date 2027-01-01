@@ -1,9 +1,18 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { latestReport } from "@obradoiro/protocol";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Guard } from "../src/connectors/guard.ts";
 import { FrontDesk, type HookCall, yourWords } from "../src/connectors/hooks.ts";
+import { openHome } from "../src/home.ts";
 import { Hub } from "../src/hub.ts";
 
 const CLAUDE = "claude:s1";
@@ -362,6 +371,46 @@ describe("handing in a report", () => {
   });
 });
 
+describe("stopping somebody", () => {
+  const stopList = () => {
+    try {
+      return Object.keys(JSON.parse(readFileSync(join(dir, "home", "stop.json"), "utf8")));
+    } catch {
+      return [];
+    }
+  };
+  const openDesk = (isOn: boolean) => {
+    hub = new Hub();
+    const guard = new Guard(openHome(join(dir, "home")), () => isOn);
+    desk = new FrontDesk(hub, { farewellMs: 0, guard });
+  };
+
+  test("leaves word for them until they have stopped", async () => {
+    openDesk(true);
+    await claude("UserPromptSubmit", { prompt: "Get the checkout ready" });
+    await hire("a1");
+    await hub.dismiss("claude:a1");
+    expect(hub.state.agents["claude:a1"]?.status).toBe("dismissed");
+    expect(stopList()).toEqual(["a1"]);
+
+    await hub.dismiss(`${CLAUDE}:ceo`);
+    expect(stopList()).toEqual(["a1", "s1"]);
+    await claude("Stopped", { agent_id: "a1" });
+    await claude("Stopped");
+    expect(stopList()).toEqual([]);
+    expect(hub.state.agents[`${CLAUDE}:ceo`]?.status).toBe("idle");
+    expect(hub.state.agents["claude:a1"]?.status).toBe("dismissed");
+  });
+
+  test("needs the hook of this version", async () => {
+    openDesk(false);
+    await claude("UserPromptSubmit", { prompt: "Get the checkout ready" });
+    await hire("a1");
+    await expect(hub.dismiss("claude:a1")).rejects.toThrow("connect");
+    expect(hub.state.agents["claude:a1"]?.status).toBe("working");
+  });
+});
+
 describe("notes for an agent that has left", () => {
   const review = () =>
     hub.review(reportOf("claude:a1")?.id ?? "", {
@@ -473,7 +522,7 @@ describe("a session of Codex", () => {
 
 describe("inside T3 Code", () => {
   test("only hands in reports: the rest comes from T3 Code itself", async () => {
-    hub.addCourier("t3-code", async () => "ceo");
+    hub.addControls("t3-code", { notes: async () => "ceo" });
     hub.publish({
       type: "office.opened",
       office: { id: "t3:thread", title: "New checkout", source: "t3-code" },
@@ -491,7 +540,7 @@ describe("inside T3 Code", () => {
   });
 
   test("works in the office of the thread that launched this one", async () => {
-    hub.addCourier("t3-code", async () => "ceo");
+    hub.addControls("t3-code", { notes: async () => "ceo" });
     const officeId = "t3:boss";
     hub.publish({
       type: "office.opened",

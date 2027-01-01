@@ -95,7 +95,7 @@ describe("an agent that cannot wait", () => {
   test("gets your notes through its courier", async () => {
     const hub = openHub();
     const courier = vi.fn(async () => "ceo" as const);
-    hub.addCourier("test", courier);
+    hub.addControls("test", { notes: courier });
     await hub.handIn("o1", work());
     const report = await hub.review("r1", { verdict: "changes_requested", feedback: "Shorter" });
     expect(courier).toHaveBeenCalledWith(expect.objectContaining({ feedback: "Shorter" }));
@@ -104,8 +104,10 @@ describe("an agent that cannot wait", () => {
 
   test("keeps the report open when the notes could not be delivered", async () => {
     const hub = openHub();
-    hub.addCourier("test", async () => {
-      throw new Error("T3 is not running.");
+    hub.addControls("test", {
+      notes: async () => {
+        throw new Error("T3 is not running.");
+      },
     });
     await hub.handIn("o1", work());
     const review = () => hub.review("r1", { verdict: "changes_requested", feedback: "Shorter" });
@@ -116,7 +118,7 @@ describe("an agent that cannot wait", () => {
   test("is not bothered when you approve", async () => {
     const hub = openHub();
     const courier = vi.fn(async () => "ceo" as const);
-    hub.addCourier("test", courier);
+    hub.addControls("test", { notes: courier });
     await hub.handIn("o1", work());
     await hub.review("r1", { verdict: "approved" });
     expect(courier).not.toHaveBeenCalled();
@@ -157,4 +159,55 @@ test("picks up where it left off, without holding anybody", () => {
   const after = new Hub({ saved: structuredClone(before.save()) });
   expect(after.state.agents.a?.status).toBe("reporting");
   expect(after.state.reports.r1).toMatchObject({ status: "pending", holdUntil: null });
+});
+
+describe("letting somebody go", () => {
+  const status = (hub: Hub, id: string) => hub.state.agents[id]?.status;
+
+  test("stops them first, and then whoever works for them", async () => {
+    const hub = openHub();
+    hub.publish({ ...hire, agent: { id: "b", name: "Photos", managerId: "a" } });
+    const stop = vi.fn(async ({ agent }: { agent: { id: string } }) => {
+      expect(status(hub, agent.id)).toBe("working");
+    });
+    hub.addControls("test", { stop });
+    expect(hub.abilities).toEqual({ test: ["stop"] });
+    await hub.dismiss("a");
+    expect(stop.mock.calls.map(([{ agent }]) => agent.id)).toEqual(["a", "b"]);
+    expect([status(hub, "a"), status(hub, "b")]).toEqual(["dismissed", "dismissed"]);
+    await expect(hub.dismiss("a")).rejects.toMatchObject({ reason: "unknown" });
+  });
+
+  test("changes nothing when they cannot be stopped", async () => {
+    const hub = openHub();
+    await expect(hub.dismiss("a")).rejects.toThrow("“Landing page” did not stop.");
+    hub.addControls("test", {
+      stop: async () => {
+        throw new Error("T3 is not running.");
+      },
+    });
+    await expect(hub.dismiss("a")).rejects.toThrow("T3 is not running.");
+    expect(status(hub, "a")).toBe("working");
+  });
+
+  test("needs nothing from the tool when they had finished, and nobody waits for a verdict", async () => {
+    const hub = openHub();
+    hub.enter();
+    const answer = hub.handIn("o1", work());
+    await hub.dismiss("a");
+    expect(await answer).toBeNull();
+    expect(status(hub, "a")).toBe("dismissed");
+    expect(hub.state.reports).toEqual({});
+  });
+
+  test("only stops the CEO, who stays", async () => {
+    const hub = openHub();
+    hub.publish({ type: "ceo.prompted", officeId: "o1", text: "Hi" });
+    const stop = vi.fn(async () => {});
+    hub.addControls("test", { stop });
+    await hub.dismiss("ceo");
+    expect(stop).toHaveBeenCalledOnce();
+    expect(status(hub, "ceo")).toBe("working");
+    expect(status(hub, "a")).toBe("working");
+  });
 });

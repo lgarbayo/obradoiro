@@ -37,6 +37,7 @@ Built in small versions. All of these are in:
 | v0.10   | A demo that is only a web page, to try the office before anything |
 | v1.0    | Open to everybody: public code, on npm, and the demo on the web   |
 | v1.1    | The work of every agent, step by step, and how its plan is going  |
+| v1.2    | Letting people go: agents can be stopped from the office          |
 
 ## Get started
 
@@ -96,6 +97,18 @@ When somebody finishes, the CEO meets them and puts a hand up: that one is for y
   with another round.
 
 If you would rather not check everything, click on the CEO and let them approve the work.
+
+## Let somebody go
+
+If an agent is on the wrong track, or you do not need it any more, open its file and press **Let go**.
+It is really stopped first, and then it packs its things. Its boss hears that it was stopped and goes on
+with the rest. In the file of the CEO the button says **Stop**: it drops what it is doing, and you can
+carry on with it where you always talk to it.
+
+- **In T3 Code** they stop right away.
+- **In Claude Code** they stop the next time they use a tool. If you connected it before v1.2, run
+  `npx obradoiro connect` once more for this.
+- **In Codex** nothing can stop them from outside. Do it there, and then you can send them home.
 
 ## Connect your agents
 

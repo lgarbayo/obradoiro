@@ -273,7 +273,7 @@ export class Company implements Stage {
   /** What somebody should be doing, going only by what is true now. */
   #wish(id: string): Wish {
     const agent = this.agent(id);
-    if (!agent || agent.status === "stopped") return "leave";
+    if (!agent || agent.status === "stopped" || agent.status === "dismissed") return "leave";
     if (agent.status !== "reporting" && agent.finishedAt === null) return "work";
     const report = latestReport(this.#state, id);
     if (report && this.#settled.get(id) !== report.id) return "report";
@@ -332,7 +332,7 @@ export class Company implements Stage {
       yield* person.face(spot.yaw);
       this.#briefing.add(person.id);
       yield* person.pause(1.9);
-      person.carrying = true;
+      person.carrying = "paper";
       person.say("On it!", 1.6);
       yield* person.pause(0.5);
     }
@@ -345,7 +345,7 @@ export class Company implements Stage {
     this.#sentHome.delete(person.id);
     const seat = this.#deskOf(person.id);
     if (!(yield* person.sit(seat, isWorking))) return;
-    person.carrying = false;
+    person.carrying = null;
     person.glum = false;
     while (isWorking()) {
       const agent = this.agent(person.id);
@@ -358,7 +358,7 @@ export class Company implements Stage {
   *#report(person: Person): Act {
     const { id } = person;
     const hasNews = () => this.#wish(id) === "report";
-    person.carrying = true;
+    person.carrying = "paper";
     if (!this.#line.includes(id)) this.#line.push(id);
 
     if (!this.#announced.has(id) && this.#bossIsIn()) {
@@ -419,7 +419,7 @@ export class Company implements Stage {
     this.#settled.set(person.id, report.id);
     if (person.seat) yield* person.rise();
     if (report.status === "approved" && report.outcome === "success") {
-      person.carrying = false;
+      person.carrying = null;
       person.strike("cheer");
       person.say("Yes!", 1.4);
       yield* person.pause(1.5);
@@ -432,7 +432,7 @@ export class Company implements Stage {
 
   *#rest(person: Person): Act {
     const isResting = () => this.#wish(person.id) === "rest";
-    person.carrying = false;
+    person.carrying = null;
     person.glum = false;
     this.#desks.leave(person.id);
     const spot = this.#spotInLounge(person.id, true);
@@ -452,11 +452,24 @@ export class Company implements Stage {
   /** Goes home. Returns false if they are called back on the way out. */
   *#leave(person: Person): Act<boolean> {
     this.#desks.leave(person.id);
+    if (this.agent(person.id)?.status === "dismissed") yield* this.#packUp(person);
     const { inside, outside } = this.layout.exit;
     if (!(yield* person.walk(inside, () => this.#wish(person.id) === "leave"))) return false;
     person.strike("walk");
     yield* person.glide(outside, 0.7);
     return true;
+  }
+
+  /** Hears that there is no more work here, and puts everything in a box. */
+  *#packUp(person: Person): Act {
+    if (person.carrying === "box") return;
+    if (person.seat) yield* person.rise();
+    person.carrying = null;
+    person.glum = true;
+    person.strike("sulk");
+    person.say("Oh.", 1.4);
+    yield* person.pause(1.5);
+    person.carrying = "box";
   }
 
   /** The life of the CEO: meetings first, and otherwise at the desk. */

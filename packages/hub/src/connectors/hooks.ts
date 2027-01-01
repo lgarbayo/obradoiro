@@ -3,8 +3,10 @@ import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Agent, AgentStatus, Report } from "@obradoiro/protocol";
 import { z } from "zod";
-import type { Courier, Hub } from "../hub.ts";
+import type { Controls, Hub } from "../hub.ts";
+import { command } from "../place.ts";
 import { describeTool, describeWords, short } from "./describe.ts";
+import type { Guard } from "./guard.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
 import { Planner } from "./plan.ts";
 import { agentIdOf, agentOfThread, officeOfThread, T3_CODE } from "./t3-code.ts";
@@ -62,9 +64,25 @@ const TOOLS = {
   codex: { provider: "Codex", prefix: "codex" },
 } as const;
 
+export interface DeskOptions {
+  farewellMs?: number;
+  /** What stops the agents of Claude Code. Codex has nothing like it. */
+  guard?: Guard;
+}
+
 /** Time to see the last reaction before the lights go out. */
 const FAREWELL_MS = 10_000;
 const HIRES = /^(Agent|Task)$|spawn_agent$/;
+/** After these, an order to stop has been carried out or makes no sense any more. */
+const EVENTS_OVER = new Set([
+  "Interrupt",
+  "SessionEnd",
+  "Stop",
+  "Stopped",
+  "SubagentStart",
+  "SubagentStop",
+  "UserPromptSubmit",
+]);
 const ASKS_YOU = /^(AskUserQuestion|ExitPlanMode)$|request_user_input$/;
 
 /**
@@ -90,12 +108,15 @@ export class FrontDesk {
   /** Offices whose session is over. They close when there is nothing left to read. */
   readonly #ended = new Map<string, { at: number; timer?: NodeJS.Timeout }>();
   readonly #farewellMs: number;
+  readonly #guard: Guard | undefined;
 
-  constructor(hub: Hub, { farewellMs = FAREWELL_MS } = {}) {
+  constructor(hub: Hub, { farewellMs = FAREWELL_MS, guard }: DeskOptions = {}) {
     this.#hub = hub;
     this.#farewellMs = farewellMs;
-    hub.addCourier("claude-code", this.#bringNotes);
-    hub.addCourier("codex", this.#bringNotes);
+    this.#guard = guard;
+    const notes = this.#bringNotes;
+    hub.addControls("claude-code", { notes, stop: guard && this.#stop, stopsLater: true });
+    hub.addControls("codex", { notes });
     hub.subscribe(() => {
       for (const [officeId, hangUp] of this.#lines) if (!this.#isExpecting(officeId)) hangUp();
       for (const officeId of this.#ended.keys()) this.#closeSoon(officeId);
@@ -106,8 +127,11 @@ export class FrontDesk {
     const { source, thread, input } = call;
     const event = input.hook_event_name;
     // T3 Code says everything about its own threads. All that is missing there is the wait.
-    const isT3 = thread !== undefined && this.#hub.couriers.includes(T3_CODE);
+    const isT3 = thread !== undefined && T3_CODE in this.#hub.abilities;
     if (isT3 && event !== "SubagentStop") return {};
+
+    // Whatever it was told to stop, it has stopped or been told to go on.
+    if (EVENTS_OVER.has(event)) this.#guard?.forget(nativeIdOf(input));
 
     const officeId = isT3
       ? this.#officeOf(thread, agentIdOf(TOOLS[source].prefix, input.agent_id ?? ""))
@@ -146,6 +170,7 @@ export class FrontDesk {
         return this.#rest(officeId, agentId, call, signal);
       case "StopFailure":
       case "Interrupt":
+      case "Stopped":
         this.#set(officeId, agentId, "idle");
         return {};
       default:
@@ -398,11 +423,20 @@ export class FrontDesk {
     }, this.#farewellMs).unref();
   }
 
-  #bringNotes: Courier = async ({ office, agent, feedback }) => {
+  #bringNotes: NonNullable<Controls["notes"]> = async ({ office, agent, feedback }) => {
     const line = this.#lines.get(office.id);
     if (!line) return "queued";
     line(notesForCeo(agent, feedback));
     return "ceo";
+  };
+
+  /** It happens on their next step: nothing can reach them in the middle of one. */
+  #stop: NonNullable<Controls["stop"]> = async ({ office, agent }) => {
+    if (!this.#guard?.isOn) {
+      throw new Error(`Run “${command("connect")}” once so that Claude Code can do this.`);
+    }
+    const id = agent.managerId === null ? office.id : agent.id;
+    this.#guard.stop(id.slice(id.indexOf(":") + 1));
   };
 
   /** Reports with notes that came in while the CEO was busy. */
@@ -439,10 +473,16 @@ export class FrontDesk {
     );
   }
 
-  #set(officeId: string, agentId: string, status: Exclude<AgentStatus, "reporting">): void {
+  #set(
+    officeId: string,
+    agentId: string,
+    status: Exclude<AgentStatus, "reporting" | "dismissed">,
+  ): void {
     this.#hub.publish({ type: "agent.status", officeId, agentId, status });
   }
 }
+
+const nativeIdOf = ({ agent_id, session_id }: Input) => agent_id ?? session_id;
 
 const isBusy = (agent: Pick<Agent, "status"> | undefined) =>
   agent?.status === "working" || agent?.status === "waiting";

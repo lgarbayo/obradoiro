@@ -253,6 +253,7 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
     });
   /** What is needed to call people back, by agent id. */
   const jobs = new Map<string, { job: Job; round: number }>();
+  const isGone = (agentId: string) => hub.state.agents[agentId]?.status === "dismissed";
 
   const handIn = async (agentId: string): Promise<void> => {
     const assignment = jobs.get(agentId);
@@ -291,6 +292,7 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
     });
     const { plan = [], steps } = job;
     for (const [i, [seconds, kind, label, detail]] of steps.entries()) {
+      if (isGone(agentId)) return;
       const current = Math.floor((i / steps.length) * plan.length);
       tell(planned(agentId, plan, current));
       await wait(1);
@@ -321,14 +323,17 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
     }
   };
 
-  // Notes for somebody who is no longer waiting: the CEO calls them back.
-  hub.addCourier("demo", async ({ agent }) => {
-    const { id, name } = agent;
-    setTimeout(() => {
-      tell({ type: "agent.hired", officeId: OFFICE, agent: { id, name } });
-      void redo(id);
-    }, 2000 / speed);
-    return "ceo";
+  hub.addControls("demo", {
+    // Notes for somebody who is no longer waiting: the CEO calls them back.
+    notes: async ({ agent: { id, name } }) => {
+      setTimeout(() => {
+        if (isGone(id)) return;
+        tell({ type: "agent.hired", officeId: OFFICE, agent: { id, name } });
+        void redo(id);
+      }, 2000 / speed);
+      return "ceo";
+    },
+    stop: async () => {},
   });
 
   void run();

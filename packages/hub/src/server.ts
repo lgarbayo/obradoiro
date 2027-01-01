@@ -5,7 +5,7 @@ import { createServer as createHttpServer } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { workshopEvent } from "@obradoiro/protocol";
 import { z } from "zod";
-import { type Hub, ReviewError } from "./hub.ts";
+import { type Hub, RefusedError } from "./hub.ts";
 import { version } from "./place.ts";
 
 export interface ServerOptions {
@@ -36,6 +36,7 @@ const reviewBody = z.object({
   verdict: z.enum(["approved", "changes_requested"]),
   feedback: z.string().max(100_000).optional(),
 });
+const dismissalBody = z.object({ agentId: z.string() });
 const settingsBody = z.object({ review: z.enum(["you", "ceo"]).optional() });
 const reportBody = z.object({
   officeId: z.string(),
@@ -72,6 +73,7 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
       }
       return hub.review(reportId, decision);
     },
+    "/api/dismissals": (body) => hub.dismiss(parse(dismissalBody, body).agentId),
     "/api/settings": (body) => {
       hub.configure(parse(settingsBody, body));
       return hub.settings;
@@ -122,7 +124,7 @@ const snapshot = (hub: Hub) => ({
   seq: hub.seq,
   state: hub.state,
   settings: hub.settings,
-  couriers: hub.couriers,
+  abilities: hub.abilities,
 });
 
 /**
@@ -223,7 +225,7 @@ function sendError(response: ServerResponse, error: unknown): void {
 
 function explain(error: unknown): [status: number, message: string] {
   if (error instanceof HttpError) return [error.status, error.message];
-  if (error instanceof ReviewError) {
+  if (error instanceof RefusedError) {
     return [{ unknown: 404, settled: 409, undelivered: 502 }[error.reason], error.message];
   }
   console.error(error);

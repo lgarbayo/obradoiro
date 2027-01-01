@@ -7,6 +7,7 @@ export const overNetwork: Line = {
   follow,
   review: (reportId, verdict, feedback) => send("/api/reviews", { reportId, verdict, feedback }),
   configure: (change) => send("/api/settings", change),
+  dismiss: (agentId) => send("/api/dismissals", { agentId }),
 };
 
 const RETRY_MS = 2500;

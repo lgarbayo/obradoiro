@@ -373,6 +373,31 @@ button {
   border-bottom: 1.5px solid var(--ink);
 }
 
+.file .ways {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  font-size: 13px;
+}
+
+/* Are you sure? */
+.file .letgo {
+  padding: 14px 18px 16px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.file .letgo h3 {
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.file .letgo p {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
 /* The part that scrolls. */
 .file .sheet {
   flex: 1 1 auto;
@@ -756,7 +781,7 @@ button {
   gap: 8px;
 }
 
-.review button {
+:is(.verdicts, .next) button {
   flex: 1;
   padding: 7px 14px;
   border: 1.5px solid var(--ink);
@@ -764,21 +789,28 @@ button {
   font-weight: 600;
 }
 
-.review button:hover {
+:is(.verdicts, .next) button:hover {
   background: var(--ink);
   color: var(--paper);
 }
 
-.review .main,
-.review .main:hover {
+:is(.verdicts, .next) .main,
+:is(.verdicts, .next) .main:hover {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--paper);
 }
 
-.review button:disabled {
+:is(.verdicts, .next) button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* The accent is for what waits for you, and this does not. */
+.letgo .main,
+.letgo .main:hover {
+  border-color: var(--ink);
+  background: var(--ink);
 }
 
 .next button {
