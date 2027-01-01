@@ -136,7 +136,11 @@ function claudeHooks(node: string, script: string, version = ""): Record<string,
       },
     ],
     SessionEnd: [{ hooks: [run()] }],
-    ...(isRecent && { StopFailure: tell, Interrupt: [{ hooks: [run()] }] }),
+    ...(isRecent && {
+      PostToolUseFailure: tell,
+      StopFailure: tell,
+      Interrupt: [{ hooks: [run()] }],
+    }),
   };
 }
 

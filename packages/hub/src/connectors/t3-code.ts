@@ -5,8 +5,16 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { type Activity, carrierOf, latestReport, type WorkshopEvent } from "@obradoiro/protocol";
 import type { Courier, Hub } from "../hub.ts";
-import { describeCommand, describeTool, hostOf, short } from "./describe.ts";
+import {
+  describeChange,
+  describeCommand,
+  describeTool,
+  describeWords,
+  hostOf,
+  short,
+} from "./describe.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
+import { planOf } from "./plan.ts";
 
 /**
  * T3 Code keeps its threads in a SQLite file. This reads it, and never writes to it: every thread
@@ -19,6 +27,8 @@ export const T3_CODE = "t3-code";
 const EVERY_MS = 800;
 /** Threads quiet for longer than this are left out. */
 const RECENT_MS = 24 * 60 * 60_000;
+/** How far back to go in the work of somebody seen for the first time. */
+const LOOK_BACK = 80;
 const TABLE = "orchestration_v2_projection_";
 
 const PREFIX = "t3:";
@@ -72,11 +82,27 @@ interface HelperDetails {
 
 interface ItemRow {
   id: string;
+  ordinal: number;
   type: string;
+  status: string;
+  startedAt: string | null;
   tool: string | null;
+  title: string | null;
+  text: string | null;
   description: string | null;
   input: string | null;
   patterns: string | null;
+  file: string | null;
+  steps: string | null;
+  prompt: string | null;
+  complaint: string | null;
+}
+
+/** How far somebody's work has been read. */
+interface Bookmark {
+  ordinal: number;
+  /** Steps that were still going on, and may have changed. */
+  open: string[];
 }
 
 export interface T3Options {
@@ -141,13 +167,28 @@ const THREADS = `select t.thread_id as id, t.title, p.title as project,
   left join projection_projects p on p.project_id = t.project_id
   where t.archived_at is null and t.deleted_at is null`;
 
+const ITEMS = `select turn_item_id as id, ordinal, type, status,
+    json_extract(payload_json, '$.startedAt') as startedAt,
+    json_extract(payload_json, '$.toolName') as tool,
+    json_extract(payload_json, '$.title') as title,
+    json_extract(payload_json, '$.text') as text,
+    json_extract(payload_json, '$.description') as description,
+    json_extract(payload_json, '$.input') as input,
+    json_extract(payload_json, '$.patterns') as patterns,
+    json_extract(payload_json, '$.fileName') as file,
+    json_extract(payload_json, '$.steps') as steps,
+    json_extract(payload_json, '$.prompt') as prompt,
+    json_extract(payload_json, '$.failure.message') as complaint
+  from ${TABLE}turn_items`;
+
 /** Compares what T3 Code says now with the last time, and tells the hub what is new. */
 export class T3Reader {
   readonly #hub: Hub;
   readonly #db: DatabaseSync;
   readonly #now: () => number;
   /** What was seen the last time, by agent id. */
-  readonly #seen = new Map<string, { state: State; itemId?: string }>();
+  readonly #seen = new Map<string, State>();
+  readonly #bookmarks = new Map<string, Bookmark>();
   /** The threads that each thread has launched. */
   #launched = new Map<string, ThreadRow[]>();
   #version: unknown;
@@ -255,9 +296,9 @@ export class T3Reader {
     if (prompt?.text?.trim() && promptedAt && promptedAt > last) {
       this.#hub.publish({ type: "ceo.prompted", officeId, text: prompt.text }, promptedAt);
     }
-    const ceo = ceoState(thread.run);
-    this.#hub.publish({ type: "agent.status", officeId, agentId: ceoId, status: ceo });
-    if (ceo === "working") this.#watch(officeId, ceoId, thread.id);
+    this.#watch(officeId, ceoId, thread.id);
+    const status = ceoState(thread.run);
+    this.#hub.publish({ type: "agent.status", officeId, agentId: ceoId, status });
     this.#visitHelpers(officeId, thread.id, ceoId);
     this.#missLaunched(officeId);
   }
@@ -313,10 +354,10 @@ export class T3Reader {
       const model = thread.model ?? undefined;
       this.#hub.publish({ type: "agent.updated", officeId, agentId, name, model });
     }
+    this.#watch(officeId, agentId, thread.id);
     if (!isOver(state)) {
       const status = state === "waiting" ? "waiting" : "working";
       this.#hub.publish({ type: "agent.status", officeId, agentId, status });
-      if (status === "working") this.#watch(officeId, agentId, thread.id);
       return;
     }
 
@@ -349,9 +390,9 @@ export class T3Reader {
   #follow(officeId: string, agentId: string, managerId: string, helper: HelperRow): void {
     const state = helperState(helper.status);
     const known = this.#hub.state.agents[agentId];
-    const before = this.#seen.get(agentId)?.state;
-    if (known && before === state && state !== "working") return;
-    this.#seen.set(agentId, { ...this.#seen.get(agentId), state });
+    const before = this.#seen.get(agentId);
+    if (known && before === state && isOver(state)) return;
+    this.#seen.set(agentId, state);
 
     const isWorking = !isOver(state);
     // Whoever had finished and is running again has been called back.
@@ -373,11 +414,13 @@ export class T3Reader {
         known ? this.#now() : (time(helper.startedAt) ?? this.#now()),
       );
     }
+    if (helper.childId) this.#watch(officeId, agentId, helper.childId);
     if (isWorking) {
-      if (state === "waiting") {
-        this.#hub.publish({ type: "agent.status", officeId, agentId, status: "waiting" });
+      // Another connector may already know that it has finished.
+      const isWaiting = this.#hub.state.agents[agentId]?.status === "waiting";
+      if (state === "waiting" || isWaiting) {
+        this.#hub.publish({ type: "agent.status", officeId, agentId, status: state });
       }
-      if (helper.childId) this.#watch(officeId, agentId, helper.childId);
       return;
     }
 
@@ -417,22 +460,44 @@ export class T3Reader {
     }
   }
 
-  /** Says what somebody is doing, going by the last thing in their thread. */
+  /** Tells everything somebody has done since the last time, going by what is in their thread. */
   #watch(officeId: string, agentId: string, threadId: string): void {
-    const [item] = this.#all<ItemRow>(
-      `select turn_item_id as id, type,
-        json_extract(payload_json, '$.toolName') as tool,
-        json_extract(payload_json, '$.description') as description,
-        json_extract(payload_json, '$.input') as input,
-        json_extract(payload_json, '$.patterns') as patterns
-      from ${TABLE}turn_items where thread_id = ? order by ordinal desc, turn_item_id desc limit 1`,
-      threadId,
-    );
-    const seen = this.#seen.get(agentId);
-    if (!item || seen?.itemId === item.id) return;
-    this.#seen.set(agentId, { state: seen?.state ?? "working", itemId: item.id });
-    const activity = describeItem(item);
-    if (activity) this.#hub.publish({ type: "agent.activity", officeId, agentId, activity });
+    // Whoever has finished has nothing to add.
+    const status = this.#hub.state.agents[agentId]?.status;
+    if (!isBusy(status) && status !== "idle") return;
+
+    const bookmark = this.#bookmarks.get(agentId);
+    const items = bookmark
+      ? this.#all<ItemRow>(
+          `${ITEMS} where thread_id = ? and (
+            ordinal > ? or turn_item_id in (${bookmark.open.map(() => "?")})
+          ) order by ordinal, turn_item_id`,
+          threadId,
+          bookmark.ordinal,
+          ...bookmark.open,
+        )
+      : this.#all<ItemRow>(
+          `${ITEMS} where thread_id = ? order by ordinal desc, turn_item_id desc limit ${LOOK_BACK}`,
+          threadId,
+        ).reverse();
+    for (const item of items) {
+      const at = time(item.startedAt) ?? this.#now();
+      if (item.type === "todo_list") {
+        const plan = planOf(parse(item.steps));
+        this.#hub.publish({ type: "agent.planned", officeId, agentId, plan }, at);
+      }
+      const activity = describeItem(item);
+      if (!activity) continue;
+      // It has begun to think or to write, and there is nothing to read yet.
+      const isEmpty = activity.kind === "think" && !item.text?.trim();
+      if (!isEmpty) Object.assign(activity, { id: item.id });
+      if (item.status === "failed") activity.failed = true;
+      this.#hub.publish({ type: "agent.activity", officeId, agentId, activity }, at);
+    }
+    this.#bookmarks.set(agentId, {
+      ordinal: Math.max(bookmark?.ordinal ?? -1, ...items.map(({ ordinal }) => ordinal)),
+      open: items.filter(({ status }) => isGoingOn(status)).map(({ id }) => id),
+    });
   }
 
   #details(helperId: string): HelperDetails {
@@ -487,31 +552,37 @@ export class T3Reader {
     }
   }
 
-  #all<Row>(sql: string, ...values: string[]): Row[] {
+  #all<Row>(sql: string, ...values: (string | number)[]): Row[] {
     return this.#db.prepare(sql).all(...values) as Row[];
   }
 }
 
-function describeItem({ type, tool, description, input, patterns }: ItemRow): Activity | undefined {
+function describeItem(item: ItemRow): Activity | undefined {
+  const { type, tool, description, input, text } = item;
   switch (type) {
     case "command_execution":
       return describeCommand(input ?? undefined, description ?? undefined);
     case "dynamic_tool":
       return describeTool(tool ?? "a tool", asObject(input));
     case "web_search": {
-      const [first] = asList(patterns);
-      const host = hostOf(first);
-      const what = host ? `Reading ${host}` : first && `Searching the web for ${first}`;
-      return { kind: "web", label: short(what ?? "Searching the web") };
+      const patterns = asList(item.patterns);
+      const host = hostOf(patterns[0]);
+      return host
+        ? describeTool("WebFetch", { url: patterns[0] })
+        : describeTool("WebSearch", { query: patterns.join("\n") });
     }
     case "file_change":
-      return { kind: "write", label: "Editing files" };
+      return describeChange(item.file ? [item.file] : []);
     case "subagent":
-      return { kind: "delegate", label: "Giving out work" };
+      return describeTool("Agent", { description: item.title, prompt: item.prompt });
+    case "todo_list":
+      return { kind: "think", label: "Planning" };
     case "reasoning":
-      return { kind: "think", label: "Thinking" };
+      return describeWords(text ?? "", "think") ?? { kind: "think", label: "Thinking" };
     case "assistant_message":
-      return { kind: "think", label: "Writing it down" };
+      return describeWords(text ?? "") ?? { kind: "think", label: "Writing it down" };
+    case "error":
+      return { kind: "tool", label: short(item.complaint ?? "Something went wrong", 240) };
     default:
       return undefined;
   }
@@ -535,6 +606,8 @@ function helperState(status: string): State {
 
 const isOver = (state: string) => state === "done" || state === "failed" || state === "stopped";
 const isBusy = (status?: string) => status === "working" || status === "waiting";
+const isGoingOn = (status: string) =>
+  ["pending", "running", "waiting", "in_progress"].includes(status);
 const outcomeOf = (state: State) => (state === "failed" ? "failure" : "success");
 const byAge = (a: ThreadRow, b: ThreadRow) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
 

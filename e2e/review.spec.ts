@@ -27,6 +27,21 @@ test.afterEach(async () => {
   rmSync(home, { recursive: true });
 });
 
+test("you can follow what somebody is doing", async ({ page }) => {
+  await page
+    .getByRole("navigation", { name: "Staff" })
+    .getByRole("button", { name: /^Rebuild the payment form/ })
+    .click();
+  const file = page.getByRole("complementary", { name: "File of Rebuild the payment form" });
+  await expect(file.getByRole("progressbar", { name: /^Plan/ })).toBeVisible();
+  await expect(file.getByText("Put its three pages together")).toBeVisible();
+
+  const steps = file.getByRole("listitem");
+  await steps.getByText("Writing PaymentForm.tsx").first().click();
+  await expect(steps.locator("pre").first()).toContainText("PaymentForm.tsx");
+  expect(complaints).toEqual([]);
+});
+
 test("work can be sent back, and approved the second time", async ({ page }) => {
   // The labels only show up once the scene has been drawn.
   await expect(page.locator(".tag:not([hidden]) .paper").first()).toBeVisible();

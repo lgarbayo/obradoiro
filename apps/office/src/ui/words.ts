@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Office, Report } from "@obradoiro/protocol";
+import type { Agent, AgentStatus, Office, PlanStep, Report } from "@obradoiro/protocol";
 
 const STATUS: Record<AgentStatus, string> = {
   working: "Working",
@@ -19,10 +19,17 @@ export const needsYou = ({ status }: Agent) => status === "waiting" || status ==
 export const isOver = ({ status }: Agent) =>
   status === "done" || status === "failed" || status === "stopped";
 
-/** What somebody is up to, in a few words. */
+/** What somebody is up to. */
+export const sentence = (agent: Agent): string =>
+  agent.status === "working" ? (agent.activity?.label ?? "Thinking") : statusOf(agent);
+
+export const done = (plan: PlanStep[]) => plan.filter(({ status }) => status === "done").length;
+
+/** The same in very little room, with how far along their plan they are. */
 export function doing(agent: Agent): string {
-  if (agent.status === "working") return agent.activity?.label ?? "Thinking";
-  return statusOf(agent);
+  const { plan = [], status } = agent;
+  const progress = plan.length && status === "working" ? `${done(plan)}/${plan.length} · ` : "";
+  return progress + sentence(agent);
 }
 
 const TOOLS: Record<string, string> = {
@@ -50,6 +57,10 @@ export function minutesLeft(ms: number): string {
   const minutes = Math.ceil(ms / 60_000);
   return minutes <= 1 ? "less than a minute" : `${minutes} minutes`;
 }
+
+/** The time of day, the way it is written where you are. */
+export const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export function lasted(ms: number): string {
   const minutes = Math.floor(ms / 60_000);

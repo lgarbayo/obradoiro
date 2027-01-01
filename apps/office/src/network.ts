@@ -10,6 +10,8 @@ export const overNetwork: Line = {
 };
 
 const RETRY_MS = 2500;
+/** The version this page came with. */
+let hubVersion: string | undefined;
 
 /**
  * Follows the hub until the returned function is called. It also tells the hub whether this page
@@ -30,7 +32,11 @@ function follow(): () => void {
   const open = () => {
     source = new EventSource(document.hidden ? "/api/stream" : "/api/stream?watching");
     source.addEventListener("snapshot", ({ data }) => {
-      useWorkshop.setState({ ...JSON.parse(data), link: "open" });
+      const { version, ...workshop } = JSON.parse(data);
+      // The hub was updated while this page was open, and the page has to keep up.
+      hubVersion ??= version;
+      if (version !== hubVersion) return location.reload();
+      useWorkshop.setState({ ...workshop, link: "open" });
     });
     source.addEventListener("change", ({ data }) => {
       const envelope: Envelope = JSON.parse(data);

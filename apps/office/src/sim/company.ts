@@ -81,6 +81,8 @@ export class Company implements Stage {
   readonly #briefing = new Set<string>();
   #meeting: Meeting | null = null;
   #promptedAt: number | undefined;
+  /** The last words of each person that they have said aloud. */
+  readonly #spoken = new Map<string, string>();
   #phoneUntil = 0;
 
   constructor(state: WorkshopState, officeId: string, now: () => number = Date.now) {
@@ -187,7 +189,21 @@ export class Company implements Stage {
       this.#phoneUntil = this.time + 4;
       this.#boss?.say(`“${prompt.text}”`, 4);
     }
+    this.#speakUp();
     this.#callIn();
+  }
+
+  /** People say at their desk what their agents say while they work. */
+  #speakUp(): void {
+    for (const person of this.people.values()) {
+      const { activity, status } = this.agent(person.id) ?? {};
+      if (activity?.kind !== "say" || status !== "working" || !person.seat || person.speech) {
+        continue;
+      }
+      if (this.#spoken.get(person.id) === activity.label) continue;
+      this.#spoken.set(person.id, activity.label);
+      person.say(activity.label, 5);
+    }
   }
 
   /** Brings in whoever should be here and is not. */
@@ -616,6 +632,7 @@ const DESK_WORK: Record<Activity["kind"], PoseName> = {
   run: "type",
   delegate: "talkSeated",
   tool: "type",
+  say: "think",
 };
 
 /** What the work looks like from the outside. */

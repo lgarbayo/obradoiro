@@ -4,9 +4,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Agent, AgentStatus, Report } from "@obradoiro/protocol";
 import { z } from "zod";
 import type { Courier, Hub } from "../hub.ts";
-import { describeTool, short } from "./describe.ts";
+import { describeTool, describeWords, short } from "./describe.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
+import { Planner } from "./plan.ts";
 import { agentIdOf, agentOfThread, officeOfThread, T3_CODE } from "./t3-code.ts";
+import { lastSaid } from "./transcript.ts";
 
 /** What hook.mjs sends. Claude Code and Codex describe their steps in almost the same words. */
 export const hookCall = z.object({
@@ -80,6 +82,9 @@ export class FrontDesk {
   readonly #handbacks = new Map<string, string>();
   /** What Codex calls its agents: Ptolemy, Ada... It says so before they start. */
   readonly #nicknames = new Map<string, string>();
+  readonly #planner = new Planner();
+  /** The last thing each of them said, by its id in the transcript. */
+  readonly #said = new Map<string, string>();
   /** The CEOs that are resting and can be woken up, by office. */
   readonly #lines = new Map<string, (notes?: string) => void>();
   /** Offices whose session is over. They close when there is nothing left to read. */
@@ -123,10 +128,14 @@ export class FrontDesk {
         if (!input.agent_id) this.#hear(officeId, agentId, input);
         return {};
       case "PreToolUse":
+        if (source === "claude-code") await this.#listen(officeId, agentId, input);
         this.#step(officeId, agentId, call);
         return {};
       case "PostToolUse":
         this.#stepDone(officeId, agentId, call);
+        return {};
+      case "PostToolUseFailure":
+        this.#stepFailed(officeId, agentId, input);
         return {};
       case "PermissionRequest":
         this.#set(officeId, agentId, "waiting");
@@ -226,6 +235,22 @@ export class FrontDesk {
     this.#hub.publish({ type: "ceo.prompted", officeId, text });
   }
 
+  /** What they have said since their last step, which no hook tells. */
+  async #listen(officeId: string, agentId: string, input: Input): Promise<void> {
+    const words = await lastSaid(input.transcript_path, input.agent_id);
+    const since = this.#hub.state.agents[agentId]?.hiredAt ?? 0;
+    if (!words || words.at < since || this.#said.get(agentId) === words.id) return;
+    this.#said.set(agentId, words.id);
+    const activity = describeWords(words.text);
+    if (!activity || !isBusy(this.#hub.state.agents[agentId])) return;
+    this.#hub.publish({
+      type: "agent.activity",
+      officeId,
+      agentId,
+      activity: { ...activity, id: words.id },
+    });
+  }
+
   #step(officeId: string, agentId: string, { at, input }: HookCall): void {
     const { tool_name: tool = "", tool_use_id, session_id, model } = input;
     const details = asObject(input.tool_input);
@@ -242,16 +267,29 @@ export class FrontDesk {
     if (handback) this.#handbacks.set(agentId, handback);
 
     const agent = this.#hub.state.agents[agentId];
-    const isBusy = agent?.status === "working" || agent?.status === "waiting";
     // This call was still on its way when the agent stopped.
-    if (!agent || (!isBusy && at < agent.updatedAt)) return;
+    if (!agent || (!isBusy(agent) && at < agent.updatedAt)) return;
     if (model) this.#hub.publish({ type: "agent.updated", officeId, agentId, model });
+    const plan = this.#planner.read(agentId, tool, details);
+    if (plan) this.#hub.publish({ type: "agent.planned", officeId, agentId, plan });
     if (ASKS_YOU.test(tool)) {
       this.#set(officeId, agentId, "waiting");
     } else {
-      const activity = describeTool(tool, details);
+      const activity = { ...describeTool(tool, details), id: tool_use_id };
       this.#hub.publish({ type: "agent.activity", officeId, agentId, activity });
     }
+  }
+
+  #stepFailed(officeId: string, agentId: string, { tool_use_id, is_interrupt }: Input): void {
+    const step = this.#hub.state.agents[agentId]?.log?.find(({ id }) => id === tool_use_id);
+    if (!step || !tool_use_id || is_interrupt === true) return;
+    const { at: _, ...activity } = step;
+    this.#hub.publish({
+      type: "agent.activity",
+      officeId,
+      agentId,
+      activity: { ...activity, failed: true },
+    });
   }
 
   #stepDone(officeId: string, managerId: string, { source, input }: HookCall): void {
@@ -332,8 +370,9 @@ export class FrontDesk {
     if (!tasks || tasks.some(({ type }) => type === "teammate" || type === "workflow")) return;
     const present = new Set(tasks.map(({ id }) => agentIdOf("claude", id)));
     for (const { id, managerId, status } of this.#staffOf(officeId)) {
-      const isBusy = status === "working" || status === "waiting";
-      if (managerId === ceoId && isBusy && !present.has(id)) this.#set(officeId, id, "stopped");
+      if (managerId === ceoId && isBusy({ status }) && !present.has(id)) {
+        this.#set(officeId, id, "stopped");
+      }
     }
   }
 
@@ -342,7 +381,7 @@ export class FrontDesk {
     if (!office) return {};
     this.#lines.get(officeId)?.();
     for (const { id, status } of this.#staffOf(officeId)) {
-      if (status === "working" || status === "waiting") this.#set(officeId, id, "stopped");
+      if (isBusy({ status })) this.#set(officeId, id, "stopped");
     }
     this.#set(officeId, office.ceoId, "idle");
     this.#ended.set(officeId, { at });
@@ -404,6 +443,9 @@ export class FrontDesk {
     this.#hub.publish({ type: "agent.status", officeId, agentId, status });
   }
 }
+
+const isBusy = (agent: Pick<Agent, "status"> | undefined) =>
+  agent?.status === "working" || agent?.status === "waiting";
 
 /** Both tools take this as "you have not finished yet, and here is why". */
 const carryOn = (reason: string): Answer => ({

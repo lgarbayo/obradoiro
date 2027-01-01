@@ -13,7 +13,9 @@ interface Job {
   /** Seconds after the prompt. */
   startsAt: number;
   brief: string;
-  steps: [seconds: number, kind: ActivityKind, label: string][];
+  /** What it sets out to do. It gets ticked off along the way. */
+  plan?: string[];
+  steps: [seconds: number, kind: ActivityKind, label: string, detail?: string][];
   outcome?: "success" | "failure";
   report: string;
   /** What comes back when you ask for changes. */
@@ -43,7 +45,8 @@ const PROJECTS: Project[] = [
           "Use the export in data/funnel.csv. Tell me at which step of the checkout we lose the most people, and since when.",
         steps: [
           [4, "read", "Reading data/funnel.csv"],
-          [5, "run", "Running python funnel.py"],
+          [5, "run", "Running python funnel.py", "python funnel.py --by-week data/funnel.csv"],
+          [2, "say", "The drop is at the payment step. Now, since when?"],
           [4, "think", "Comparing weeks"],
         ],
         report: `We lose them **on the payment form**, not before.
@@ -68,6 +71,7 @@ It started on March 3rd, the day the form was split into three pages.`,
           [5, "search", "Searching for checkout routes"],
           [4, "read", "Reading checkout/steps.ts"],
           [6, "read", "Reading api/payments.ts"],
+          [2, "say", "A declined card is tried three times before anybody hears about it."],
           [5, "think", "Putting the map together"],
         ],
         report: `Five steps and nine requests. Three things can go wrong:
@@ -84,8 +88,9 @@ It started on March 3rd, the day the form was split into three pages.`,
         startsAt: 7,
         brief: "Has the way of signing webhooks changed? Do we have to do anything before June?",
         steps: [
-          [6, "web", "Reading the webhook guide"],
-          [6, "web", "Reading the changelog"],
+          [6, "web", "Reading the webhook guide", "https://docs.example.com/webhooks/signatures"],
+          [2, "say", "The new signature is behind a login. I will look in the changelog."],
+          [6, "web", "Reading the changelog", "https://docs.example.com/changelog"],
         ],
         outcome: "failure",
         report: `I could not finish. The guide says version 2 of the signature arrives in June, but the details are behind a login I do not have.
@@ -100,12 +105,19 @@ Somebody with an account has to open the migration page.`,
         startsAt: 12,
         brief:
           "Put the payment form back on a single page. Keep what people have typed when they go back. Do not change the public API.",
+        plan: [
+          "Read the form as it is now",
+          "Put its three pages together",
+          "Keep what people type when they go back",
+          "Pass all the tests",
+        ],
         steps: [
-          [5, "read", "Reading PaymentForm.tsx"],
-          [8, "write", "Writing PaymentForm.tsx"],
-          [6, "write", "Writing useDraft.ts"],
-          [6, "run", "Running npm test"],
-          [5, "write", "Fixing a test"],
+          [5, "read", "Reading PaymentForm.tsx", "src/checkout/PaymentForm.tsx"],
+          [8, "write", "Writing PaymentForm.tsx", "src/checkout/PaymentForm.tsx"],
+          [2, "say", "The form fits on one page. Next, keeping what people type."],
+          [6, "write", "Writing useDraft.ts", "src/checkout/useDraft.ts"],
+          [5, "run", "Running npm test", "npm test -- --changed"],
+          [4, "write", "Fixing a test", "src/checkout/PaymentForm.test.tsx"],
         ],
         report: `The form is a single page again.
 
@@ -123,10 +135,11 @@ Changed files: \`PaymentForm.tsx\`, \`useDraft.ts\`, \`api/payments.ts\`.`,
         startsAt: 16,
         brief:
           "Cover paying with a good card, with a declined one, and going back halfway through.",
+        plan: ["Read the old tests", "Write the three cases", "Run them ten times"],
         steps: [
           [6, "read", "Reading the old tests"],
-          [9, "write", "Writing checkout.spec.ts"],
-          [9, "run", "Running the browser tests"],
+          [9, "write", "Writing checkout.spec.ts", "e2e/checkout.spec.ts"],
+          [9, "run", "Running the browser tests", "npx playwright test checkout --repeat-each=10"],
         ],
         report: `Three new tests, and they pass ten times in a row:
 
@@ -145,6 +158,7 @@ Changed files: \`PaymentForm.tsx\`, \`useDraft.ts\`, \`api/payments.ts\`.`,
         steps: [
           [6, "read", "Reading the changes"],
           [7, "think", "Looking for trouble"],
+          [2, "say", "It looks right. How does it sound?"],
           [5, "run", "Trying it with a screen reader"],
         ],
         report: `Ready to ship, with one thing to fix first: the error for a declined card is not read out loud by screen readers. It needs \`role="alert"\`.`,
@@ -180,7 +194,8 @@ Changed files: \`PaymentForm.tsx\`, \`useDraft.ts\`, \`api/payments.ts\`.`,
         brief: "Product photos have to show up in under a second on a phone.",
         steps: [
           [5, "search", "Searching for image tags"],
-          [7, "write", "Writing Photo.tsx"],
+          [2, "say", "Every photo comes in the size of a poster."],
+          [7, "write", "Writing Photo.tsx", "src/product/Photo.tsx"],
           [7, "run", "Measuring the product page"],
         ],
         report: `Photos show up in **0.7 s**, down from 4.1 s.
@@ -274,11 +289,15 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
       officeId: OFFICE,
       agent: { id: agentId, name, role, model, brief },
     });
-    for (const [seconds, kind, label] of job.steps) {
+    const { plan = [], steps } = job;
+    for (const [i, [seconds, kind, label, detail]] of steps.entries()) {
+      const current = Math.floor((i / steps.length) * plan.length);
+      tell(planned(agentId, plan, current));
       await wait(1);
-      tell(busy(agentId, kind, label));
+      tell(busy(agentId, kind, label, detail));
       await wait(seconds);
     }
+    tell(planned(agentId, plan, plan.length));
     await handIn(agentId);
   };
 
@@ -316,9 +335,25 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
   return () => over.abort();
 }
 
-const busy = (agentId: string, kind: ActivityKind, label: string): WorkshopEvent => ({
+const busy = (
+  agentId: string,
+  kind: ActivityKind,
+  label: string,
+  detail?: string,
+): WorkshopEvent => ({
   type: "agent.activity",
   officeId: OFFICE,
   agentId,
-  activity: { kind, label },
+  activity: { kind, label, detail },
+});
+
+/** A plan of which everything before one point is done. */
+const planned = (agentId: string, plan: string[], current: number): WorkshopEvent => ({
+  type: "agent.planned",
+  officeId: OFFICE,
+  agentId,
+  plan: plan.map((text, i) => ({
+    text,
+    status: i < current ? "done" : i === current ? "active" : "pending",
+  })),
 });

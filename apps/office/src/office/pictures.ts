@@ -14,6 +14,7 @@ const PICTURE_OF: Record<string, Picture> = {
   web: "web",
   delegate: "report",
   tool: "write",
+  say: "think",
 };
 
 /** What somebody has on their screen. */

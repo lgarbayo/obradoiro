@@ -1,4 +1,4 @@
-import type { Activity, Delivery, Envelope, Verdict, WorkshopEvent } from "./events.ts";
+import type { Activity, Delivery, Envelope, PlanStep, Verdict, WorkshopEvent } from "./events.ts";
 
 /**
  * The workshop at one moment. The hub and the office run the same reducer over the same events, so
@@ -30,6 +30,14 @@ export interface Office {
   updatedAt: number;
 }
 
+/** Something an agent has done, and when. */
+export interface Step extends Activity {
+  at: number;
+}
+
+/** How much everybody remembers of what they have done. */
+const MEMORY = 80;
+
 export interface Agent {
   id: string;
   officeId: string;
@@ -46,8 +54,12 @@ export interface Agent {
   isReachable?: boolean;
   status: AgentStatus;
   activity: Activity | null;
-  /** How many things it has done, not counting thinking. */
+  /** How many things it has done, not counting thinking and talking. */
   steps: number;
+  /** The last of those things, in the order they happened, with what it has said in between. */
+  log?: Step[];
+  /** What it means to do, if it has said so. */
+  plan?: PlanStep[];
   hiredAt: number;
   updatedAt: number;
   finishedAt: number | null;
@@ -113,6 +125,7 @@ export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq"
           ...ceo,
           status: "working",
           activity: null,
+          plan: unfinished(ceo.plan),
           lastPrompt: { text: event.text, at },
           updatedAt: at,
         }),
@@ -153,20 +166,42 @@ export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq"
       const agent = employee(state, event);
       // Tools report in the background, so an activity can arrive after the agent has finished.
       if (!agent || !["working", "waiting", "idle"].includes(agent.status)) return state;
-      const { kind, label } = event.activity;
+      const { activity } = event;
+      const { kind, label, id, detail } = activity;
+      const log = agent.log ?? [];
+      const place = id === undefined ? -1 : log.findLastIndex((step) => step.id === id);
+      const told = log[place];
+      if (told) {
+        const step = patch(told, activity);
+        if (step === told) return state;
+        return putAgent(state, {
+          ...agent,
+          activity: agent.activity?.id === id ? activity : agent.activity,
+          log: log.with(place, step),
+        });
+      }
+      // Just thinking, with nothing to tell about it.
+      const isIdle = kind === "think" && !detail && id === undefined;
       const same = agent.activity?.kind === kind && agent.activity.label === label;
-      if (same && agent.status === "working" && kind === "think") return state;
+      if (isIdle && same && agent.status === "working") return state;
       return touch(
         putAgent(state, {
           ...agent,
           status: "working",
-          activity: event.activity,
-          steps: agent.steps + (kind === "think" ? 0 : 1),
-          updatedAt: at,
+          activity,
+          steps: agent.steps + (kind === "think" || kind === "say" ? 0 : 1),
+          log: isIdle ? log : [...log, { ...activity, at }].slice(-MEMORY),
+          updatedAt: Math.max(agent.updatedAt, at),
         }),
         event.officeId,
         at,
       );
+    }
+
+    case "agent.planned": {
+      const agent = employee(state, event);
+      if (!agent || JSON.stringify(agent.plan ?? []) === JSON.stringify(event.plan)) return state;
+      return putAgent(state, { ...agent, plan: event.plan });
     }
 
     case "report.submitted":
@@ -186,6 +221,10 @@ export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq"
       if (report?.officeId !== event.officeId || report.delivery !== "queued") return state;
       return putReport(state, { ...report, delivery: "ceo" });
     }
+
+    default:
+      // From a newer version than this one, which knows more words.
+      return state;
   }
 }
 
@@ -262,6 +301,7 @@ function hire(state: WorkshopState, at: number, event: Of<"agent.hired">): Works
         ...back,
         status: "working",
         activity: null,
+        plan: unfinished(known.plan),
         updatedAt: at,
         finishedAt: null,
       }),
@@ -354,6 +394,10 @@ function employee(state: WorkshopState, event: { officeId: string; agentId: stri
   const agent = state.agents[event.agentId];
   return agent?.officeId === event.officeId ? agent : undefined;
 }
+
+/** A plan that is all done says nothing about what comes next. */
+const unfinished = (plan: PlanStep[] | undefined) =>
+  plan?.some(({ status }) => status !== "done") ? plan : undefined;
 
 /** Copies over the values that are given and different, or returns the same object. */
 function patch<T extends object>(target: T, values: Partial<T>): T {

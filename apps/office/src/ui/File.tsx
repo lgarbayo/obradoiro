@@ -6,7 +6,8 @@ import { openFile } from "../view.ts";
 import { Hood } from "./Hood.tsx";
 import { Reports } from "./Report.tsx";
 import { NextReport, Review, WhoReviews } from "./Review.tsx";
-import { count, doing, lasted, statusOf, toolOf } from "./words.ts";
+import { Diary, Now, Plan } from "./Work.tsx";
+import { count, lasted, statusOf, toolOf } from "./words.ts";
 
 /** Somebody's file: who they are, what they were asked to do, and what came out of it. */
 export function File({
@@ -32,6 +33,8 @@ export function File({
   const next = waitingReports(state).find(({ officeId }) => officeId === office.id);
   const nextAgent = state.agents[next?.agentId ?? ""];
   const carrier = carrierOf(state, agent);
+  // While they work, how it is going comes first. Afterwards, what came out of it.
+  const isBusy = agent.status === "working" || agent.status === "waiting";
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening another file moves the focus too.
   useEffect(() => close.current?.focus({ preventScroll: true }), [agent.id]);
@@ -63,18 +66,18 @@ export function File({
           {boss ? (
             <Fact name="Hired">{count(office.hires, "employee")}</Fact>
           ) : (
-            <>
-              <Fact name="Time">{lasted((agent.finishedAt ?? now) - agent.hiredAt)}</Fact>
-              <Fact name="Steps">{agent.steps}</Fact>
-            </>
+            <Fact name="Time">{lasted((agent.finishedAt ?? now) - agent.hiredAt)}</Fact>
           )}
+          <Fact name="Steps">{agent.steps}</Fact>
         </dl>
 
-        {agent.status === "working" && <p className="now">{doing(agent)}</p>}
+        {agent.status === "working" && <Now agent={agent} now={now} />}
         {agent.status === "waiting" && (
           <p className="now urgent">It cannot go on until you answer it in {toolOf(office)}.</p>
         )}
 
+        {agent.plan?.length ? <Plan plan={agent.plan} /> : null}
+        {isBusy && <Diary agent={agent} />}
         <Reports agent={agent} reports={reports} carrier={carrier} />
         {agent.lastPrompt && (
           <section>
@@ -89,6 +92,7 @@ export function File({
             <p className="words">{agent.brief}</p>
           </section>
         )}
+        {!isBusy && <Diary agent={agent} />}
       </div>
 
       {latest?.status === "pending" ? (

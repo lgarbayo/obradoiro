@@ -36,6 +36,7 @@ Built in small versions. All of these are in:
 | v0.9    | A package with everything in it, ready for npm                    |
 | v0.10   | A demo that is only a web page, to try the office before anything |
 | v1.0    | Open to everybody: public code, on npm, and the demo on the web   |
+| v1.1    | The work of every agent, step by step, and how its plan is going  |
 
 ## Get started
 
@@ -76,6 +77,12 @@ npx obradoiro --host 100.101.102.103
 ```
 
 There is nothing to update: `npx` brings the newest version each time.
+
+## Follow the work
+
+Click on anybody, in the office or in the list, to open their file. It says what they are doing right
+now, what they have planned and how much of it is done, and every step so far: what they said, which
+files they changed, which commands they ran. Click on a step to read all of it.
 
 ## Review the work
 

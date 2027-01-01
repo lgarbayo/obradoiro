@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { workshopEvent } from "@obradoiro/protocol";
 import { z } from "zod";
 import { type Hub, ReviewError } from "./hub.ts";
+import { version } from "./place.ts";
 
 export interface ServerOptions {
   token: string;
@@ -117,6 +118,7 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
 }
 
 const snapshot = (hub: Hub) => ({
+  version: version(),
   seq: hub.seq,
   state: hub.state,
   settings: hub.settings,

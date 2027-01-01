@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  type ActivityKind,
   emptyWorkshop,
   latestReport,
+  type PlanStep,
   reduce,
   type WorkshopEvent,
   workshopEvent,
@@ -106,11 +108,77 @@ describe("hiring", () => {
 });
 
 describe("activity", () => {
-  const doing = (kind: "think" | "read", label: string): WorkshopEvent => ({
+  const doing = (kind: ActivityKind, label: string, extra: object = {}): WorkshopEvent => ({
     type: "agent.activity",
     officeId: "o1",
     agentId: "a",
-    activity: { kind, label },
+    activity: { kind, label, ...extra },
+  });
+  const planned = (...statuses: PlanStep["status"][]): WorkshopEvent => ({
+    type: "agent.planned",
+    officeId: "o1",
+    agentId: "a",
+    plan: statuses.map((status, i) => ({ text: `Step ${i + 1}`, status })),
+  });
+
+  test("is remembered in order, with the words in between", () => {
+    const state = play(
+      open,
+      hire("a"),
+      doing("think", "Thinking"),
+      doing("read", "Reading a.ts", { detail: "/src/a.ts" }),
+      doing("say", "It is a typo."),
+      doing("think", "Should I look further?", { detail: "Should I look further? No." }),
+    );
+    expect(state.agents.a?.log).toEqual([
+      { kind: "read", label: "Reading a.ts", detail: "/src/a.ts", at: 4000 },
+      { kind: "say", label: "It is a typo.", at: 5000 },
+      {
+        kind: "think",
+        label: "Should I look further?",
+        detail: "Should I look further? No.",
+        at: 6000,
+      },
+    ]);
+    expect(state.agents.a?.steps).toBe(1);
+  });
+
+  test("can be told again when there is something new about it", () => {
+    const before = play(
+      open,
+      hire("a"),
+      doing("run", "Running npm test", { id: "1" }),
+      doing("say", "Let me", { id: "2" }),
+    );
+    const failed = { at: 9000, event: doing("run", "Running npm test", { id: "1", failed: true }) };
+    const state = reduce(before, failed);
+    expect(state.agents.a).toMatchObject({
+      steps: 1,
+      activity: { label: "Let me" },
+      log: [{ id: "1", failed: true, at: 3000 }, { id: "2" }],
+    });
+    expect(reduce(state, failed)).toBe(state);
+    const more = reduce(state, { at: 9000, event: doing("say", "Let me see", { id: "2" }) });
+    expect(more.agents.a?.activity?.label).toBe("Let me see");
+    expect(more.agents.a?.log).toHaveLength(2);
+  });
+
+  test("is not remembered for ever", () => {
+    const many = Array.from({ length: 200 }, (_, i) => doing("read", `Reading ${i}`));
+    const { a } = play(open, hire("a"), ...many).agents;
+    expect(a?.steps).toBe(200);
+    expect(a?.log).toHaveLength(80);
+    expect(a?.log?.at(-1)?.label).toBe("Reading 199");
+  });
+
+  test("goes with a plan, until the plan is done and there is something else to do", () => {
+    const halfway = play(open, hire("a"), planned("done", "active"));
+    expect(halfway.agents.a?.plan?.map(({ status }) => status)).toEqual(["done", "active"]);
+    expect(reduce(halfway, { at: 9000, event: planned("done", "active") })).toBe(halfway);
+    const back = (...plan: PlanStep["status"][]) =>
+      play(open, hire("a"), planned(...plan), report("r", "a"), hire("a")).agents.a?.plan;
+    expect(back("done", "active")).toHaveLength(2);
+    expect(back("done", "done")).toBeUndefined();
   });
 
   test("counts steps, but not thinking", () => {

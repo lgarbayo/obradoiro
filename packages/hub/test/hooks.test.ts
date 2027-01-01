@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { latestReport } from "@obradoiro/protocol";
@@ -156,6 +156,66 @@ describe("a session of Claude Code", () => {
       activity: { kind: "read", label: "Reading cart.ts" },
       steps: 1,
     });
+  });
+
+  test("says what did not work out", async () => {
+    await hire("a1");
+    const step = {
+      agent_id: "a1",
+      tool_name: "Bash",
+      tool_use_id: "t1",
+      tool_input: { command: "npm test" },
+    };
+    await claude("PreToolUse", step);
+    await claude("PostToolUseFailure", { ...step, error: "Exit code 1" });
+    await claude("PreToolUse", { ...step, tool_use_id: "t2" });
+    await claude("PostToolUseFailure", { ...step, tool_use_id: "t2", is_interrupt: true });
+    expect(hub.state.agents["claude:a1"]).toMatchObject({
+      steps: 2,
+      log: [{ label: "Running npm test", failed: true }, { label: "Running npm test" }],
+    });
+    expect(hub.state.agents["claude:a1"]?.log?.[1]?.failed).toBeUndefined();
+  });
+
+  test("repeats what they say while they work", async () => {
+    await claude("UserPromptSubmit", { prompt: "Go" });
+    await hire("a1");
+    const say = (file: string, uuid: string, text: string, extra: object = {}) =>
+      appendFileSync(
+        join(dir, file),
+        `${JSON.stringify({
+          type: "assistant",
+          uuid,
+          timestamp: new Date().toISOString(),
+          message: { content: [{ type: "text", text }] },
+          ...extra,
+        })}\n`,
+      );
+    const read = (agent_id?: string) =>
+      claude("PreToolUse", { agent_id, tool_name: "Read", tool_input: {} });
+    const helper = join("s1", "subagents", "agent-a1.jsonl");
+    say(helper, "u1", "I will start with the cart.", { isSidechain: true });
+    await read("a1");
+    await read("a1");
+    say("s1.jsonl", "u0", "From another day.", { timestamp: "2026-01-01T00:00:00Z" });
+    await read();
+    say("s1.jsonl", "u2", "Somebody is on it.");
+    say("s1.jsonl", "u3", "", { message: { content: [{ type: "tool_use" }] } });
+    await read();
+    const said = (id: string) =>
+      hub.state.agents[id]?.log?.filter(({ kind }) => kind === "say").map(({ label }) => label);
+    expect(said("claude:a1")).toEqual(["I will start with the cart."]);
+    expect(said(`${CLAUDE}:ceo`)).toEqual(["Somebody is on it."]);
+  });
+
+  test("knows the plan of each one", async () => {
+    await hire("a1");
+    await claude("PreToolUse", {
+      agent_id: "a1",
+      tool_name: "TodoWrite",
+      tool_input: { todos: [{ content: "Find it", status: "in_progress" }] },
+    });
+    expect(hub.state.agents["claude:a1"]?.plan).toEqual([{ text: "Find it", status: "active" }]);
   });
 
   test("shows who is waiting for you", async () => {

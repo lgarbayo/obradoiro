@@ -158,13 +158,13 @@ class FakeT3 {
     });
   }
 
-  item(threadId: string, ordinal: number, type: string, payload: object): void {
+  item(threadId: string, ordinal: number, type: string, payload: object, status = "running"): void {
     this.#put(`${T}turn_items`, {
       turn_item_id: `${threadId}/${ordinal}`,
       thread_id: threadId,
       ordinal,
       type,
-      status: "running",
+      status,
       payload_json: payload,
     });
   }
@@ -222,9 +222,10 @@ describe("a thread that gives out work", () => {
       input: { file_path: "/shop/src/cart.ts" },
     });
     look();
-    expect(hub.state.agents["claude:a1"]?.activity).toEqual({
+    expect(hub.state.agents["claude:a1"]?.activity).toMatchObject({
       kind: "read",
       label: "Reading cart.ts",
+      detail: "/shop/src/cart.ts",
     });
     t3.item("child:a1", 2, "command_execution", {
       input: "npm test",
@@ -235,6 +236,66 @@ describe("a thread that gives out work", () => {
     expect(hub.state.agents["claude:a1"]).toMatchObject({
       activity: { kind: "run", label: "Run the tests" },
       steps: 2,
+    });
+  });
+
+  test("tells every step, even those that came between two looks", () => {
+    t3.item("child:a1", 1, "reasoning", { text: "Where is the total added up?" });
+    t3.item("child:a1", 2, "dynamic_tool", { toolName: "Read", input: { file_path: "cart.ts" } });
+    look();
+    t3.item("child:a1", 3, "assistant_message", { text: "It is **counted twice**" });
+    t3.item("child:a1", 4, "command_execution", { input: "npm test" }, "failed");
+    t3.item("child:a1", 5, "checkpoint", {});
+    t3.item("child:a1", 6, "web_search", { patterns: ["https://www.example.com/totals"] });
+    look();
+    const { log, steps } = hub.state.agents["claude:a1"] ?? {};
+    expect(log?.map(({ kind, label, failed }) => [kind, label, failed])).toEqual([
+      ["think", "Where is the total added up?", undefined],
+      ["read", "Reading cart.ts", undefined],
+      ["say", "It is counted twice", undefined],
+      ["run", "Running npm test", true],
+      ["web", "Reading example.com", undefined],
+    ]);
+    expect(steps).toBe(3);
+  });
+
+  test("follows what was halfway the last time", () => {
+    t3.item("child:a1", 1, "assistant_message", { text: "It is" });
+    t3.item("child:a1", 2, "command_execution", { input: "npm test" });
+    look();
+    t3.item("child:a1", 1, "assistant_message", { text: "It is a typo." }, "completed");
+    t3.item("child:a1", 2, "command_execution", { input: "npm test" }, "failed");
+    look();
+    expect(hub.state.agents["claude:a1"]?.log).toMatchObject([
+      { label: "It is a typo." },
+      { label: "Running npm test", failed: true },
+    ]);
+  });
+
+  test("knows the plan", () => {
+    const steps = [
+      { id: "1", text: "Find it", status: "completed" },
+      { id: "2", text: "Fix it", status: "running" },
+    ];
+    t3.item("child:a1", 1, "todo_list", { steps });
+    look();
+    expect(hub.state.agents["claude:a1"]?.plan).toEqual([
+      { text: "Find it", status: "done" },
+      { text: "Fix it", status: "active" },
+    ]);
+  });
+
+  test("remembers how those who had already finished got there", () => {
+    t3.helper("a1", "completed", { result: "It was a typo.", completed: at(3) });
+    t3.item("child:a1", 1, "command_execution", {
+      input: "npm test",
+      startedAt: at(2).toISOString(),
+    });
+    look();
+    expect(hub.state.agents["claude:a1"]).toMatchObject({
+      status: "done",
+      steps: 1,
+      log: [{ label: "Running npm test", at: at(2).getTime() }],
     });
   });
 

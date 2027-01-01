@@ -20,12 +20,26 @@ export const activityKind = z.enum([
   "web",
   "delegate",
   "tool",
+  /** Words of its own: "The discount is applied twice." */
+  "say",
 ]);
 
 export const activity = z.object({
   kind: activityKind,
   /** A few words for a speech bubble: "Reading server.ts". */
   label: line,
+  /** All of it, when a few words are not enough: the command, the path, what it said. */
+  detail: z.string().max(4000).optional(),
+  /** With an id it can be told again, with something new about it. */
+  id: id.optional(),
+  /** It did not work out. */
+  failed: z.boolean().optional(),
+});
+
+/** One of the things an agent has set out to do. */
+export const planStep = z.object({
+  text: line,
+  status: z.enum(["pending", "active", "done"]),
 });
 
 /** `reporting` is not here on purpose: an agent gets there by submitting a report. */
@@ -102,6 +116,13 @@ export const workshopEvent = z.discriminatedUnion("type", [
     status: settableStatus,
   }),
   z.object({ type: z.literal("agent.activity"), officeId: id, agentId: id, activity }),
+  /** What an agent means to do, and how far it has got. The whole plan every time. */
+  z.object({
+    type: z.literal("agent.planned"),
+    officeId: id,
+    agentId: id,
+    plan: z.array(planStep).max(200),
+  }),
   z.object({
     type: z.literal("report.submitted"),
     officeId: id,
@@ -134,6 +155,7 @@ export const workshopEvent = z.discriminatedUnion("type", [
 export type WorkshopEvent = z.infer<typeof workshopEvent>;
 export type ActivityKind = z.infer<typeof activityKind>;
 export type Activity = z.infer<typeof activity>;
+export type PlanStep = z.infer<typeof planStep>;
 export type Verdict = z.infer<typeof verdict>;
 export type Delivery = z.infer<typeof delivery>;
 

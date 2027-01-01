@@ -14,47 +14,60 @@ export function describeTool(tool: string, input: Input = {}): Activity {
   };
   const file = text("file_path") ?? text("notebook_path") ?? text("path");
   const name = file && basename(file);
-  const say = (kind: Activity["kind"], label: string): Activity => ({ kind, label: short(label) });
+  const say = (kind: Activity["kind"], label: string, detail?: string): Activity => ({
+    kind,
+    label: short(label),
+    ...inFull(detail, label),
+  });
 
   switch (tool) {
     case "Read":
     case "NotebookRead":
     case "view_image":
-      return say("read", name ? `Reading ${name}` : "Reading a file");
+      return say("read", name ? `Reading ${name}` : "Reading a file", file);
     case "Edit":
     case "MultiEdit":
     case "NotebookEdit":
-      return say("write", name ? `Editing ${name}` : "Editing a file");
+      return say("write", name ? `Editing ${name}` : "Editing a file", file);
     case "Write":
-      return say("write", name ? `Writing ${name}` : "Writing a file");
+      return say("write", name ? `Writing ${name}` : "Writing a file", file);
     case "apply_patch":
-      return say("write", describePatch(text("patch") ?? text("input") ?? text("command")));
+      return describePatch(text("patch") ?? text("input") ?? text("command"));
     case "Glob":
     case "Grep": {
       const pattern = text("pattern");
-      return say("search", pattern ? `Searching for ${pattern}` : "Searching the code");
+      const where = text("glob") ?? file;
+      return say(
+        "search",
+        pattern ? `Searching for ${pattern}` : "Searching the code",
+        pattern && where && `${pattern}\nin ${where}`,
+      );
     }
     case "LS":
-      return say("search", name ? `Looking in ${name}` : "Looking around");
+      return say("search", name ? `Looking in ${name}` : "Looking around", file);
     case "Bash":
     case "shell":
     case "exec_command":
     case "local_shell":
       return describeCommand(text("command") ?? text("cmd"), text("description"));
     case "WebFetch":
-      return say("web", `Reading ${hostOf(text("url")) ?? "a web page"}`);
+      return say("web", `Reading ${hostOf(text("url")) ?? "a web page"}`, text("url"));
     case "WebSearch":
     case "web_search": {
       const query = text("query");
-      return say("web", query ? `Searching the web for ${query}` : "Searching the web");
+      return say("web", query ? `Searching the web for ${query}` : "Searching the web", query);
     }
     case "Task":
     case "Agent":
     case "spawn_agent":
-      return say("delegate", `Hiring: ${text("description") ?? "somebody"}`);
+      return say(
+        "delegate",
+        `Hiring: ${text("description") ?? "somebody"}`,
+        text("prompt") ?? text("message"),
+      );
     case "SendMessage":
     case "send_input":
-      return say("delegate", "Talking to a colleague");
+      return say("delegate", "Talking to a colleague", text("message"));
     case "SubagentHandback":
       return say("think", "Writing the report");
     case "ToolSearch":
@@ -80,20 +93,50 @@ export function describeTool(tool: string, input: Input = {}): Activity {
 
 /** Commands, preferably in the words of whoever runs them. */
 export function describeCommand(command = "", description?: string): Activity {
-  if (description) return { kind: "run", label: short(description) };
   const [line = ""] = command.split("\n");
   // The interesting part of `cd somewhere && npm test` is the end.
   const last = line.split("&&").at(-1)?.trim();
-  return { kind: "run", label: short(last ? `Running ${last}` : "Running a command") };
+  const label = short(description || (last ? `Running ${last}` : "Running a command"));
+  return { kind: "run", label, ...(label !== `Running ${command.trim()}` && inFull(command)) };
 }
 
-function describePatch(patch = ""): string {
-  const files = [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)];
-  const [first] = files;
-  if (!first?.[1]) return "Editing files";
-  const name = basename(first[1]);
-  return files.length > 1 ? `Editing ${name} and ${files.length - 1} more` : `Editing ${name}`;
+function describePatch(patch = ""): Activity {
+  const files = [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(
+    ([, file = ""]) => file,
+  );
+  return describeChange(files);
 }
+
+/** Files that have been written. */
+export function describeChange(files: string[]): Activity {
+  const [first] = files;
+  if (!first) return { kind: "write", label: "Editing files" };
+  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return {
+    kind: "write",
+    label: short(`Editing ${basename(first)}${more}`),
+    ...inFull(files.join("\n")),
+  };
+}
+
+/** What somebody says while they work. Undefined when it is nothing. */
+export function describeWords(text: string, kind: "say" | "think" = "say"): Activity | undefined {
+  const words = text.trim();
+  if (!words) return undefined;
+  // It is Markdown, and in a speech bubble nobody wants to see the marks.
+  const label = short(words.replace(/^\s*(#+|[-*>])\s+|\*\*|`/gm, ""), 240);
+  return label ? { kind, label, ...inFull(words, label) } : undefined;
+}
+
+/** The long version, when it says more than the short one. */
+function inFull(text: string | undefined, label?: string): { detail?: string } {
+  const all = text?.trim();
+  if (!all || all === label) return {};
+  return { detail: all.length > MOST ? `${all.slice(0, MOST - 1)}…` : all };
+}
+
+/** Enough to follow somebody's work. What they hand in is kept whole. */
+const MOST = 1500;
 
 export function hostOf(url: string | undefined): string | undefined {
   return url ? URL.parse(url)?.hostname.replace(/^www\./, "") : undefined;
