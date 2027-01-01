@@ -171,7 +171,7 @@ describe("letting somebody go", () => {
       expect(status(hub, agent.id)).toBe("working");
     });
     hub.addControls("test", { stop });
-    expect(hub.abilities).toEqual({ test: ["stop"] });
+    expect(hub.offer.abilities).toEqual({ test: ["stop"] });
     await hub.dismiss("a");
     expect(stop.mock.calls.map(([{ agent }]) => agent.id)).toEqual(["a", "b"]);
     expect([status(hub, "a"), status(hub, "b")]).toEqual(["dismissed", "dismissed"]);

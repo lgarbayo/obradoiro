@@ -36,6 +36,12 @@ const reviewBody = z.object({
   verdict: z.enum(["approved", "changes_requested"]),
   feedback: z.string().max(100_000).optional(),
 });
+const text = z.string().trim().min(1, "Say what to do.").max(100_000);
+const model = z.string().max(400).optional();
+const officeBody = z.object({ source: z.string(), folder: z.string().max(4000), text, model });
+const hireBody = z.object({ officeId: z.string(), text, model });
+const messageBody = z.object({ agentId: z.string(), text });
+const closureBody = z.object({ officeId: z.string() });
 const dismissalBody = z.object({ agentId: z.string() });
 const settingsBody = z.object({ review: z.enum(["you", "ceo"]).optional() });
 const reportBody = z.object({
@@ -73,6 +79,19 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
       }
       return hub.review(reportId, decision);
     },
+    "/api/offices": async (body) => {
+      const { source, ...job } = parse(officeBody, body);
+      return { officeId: await hub.open(source, job) };
+    },
+    "/api/hires": async (body) => {
+      const { officeId, ...job } = parse(hireBody, body);
+      return { agentId: await hub.hire(officeId, job) };
+    },
+    "/api/messages": (body) => {
+      const { agentId, text } = parse(messageBody, body);
+      return hub.tell(agentId, text);
+    },
+    "/api/closures": (body) => hub.close(parse(closureBody, body).officeId),
     "/api/dismissals": (body) => hub.dismiss(parse(dismissalBody, body).agentId),
     "/api/settings": (body) => {
       hub.configure(parse(settingsBody, body));
@@ -102,6 +121,7 @@ export function createServer(hub: Hub, { token, webRoot, routes = {} }: ServerOp
         return stream(hub, response, url.searchParams.has("watching"));
       }
       if (reading && path === "/api/state") return sendJson(response, 200, snapshot(hub));
+      if (reading && path === "/api/tools") return sendJson(response, 200, hub.tools);
 
       const route = post[path];
       if (!route) throw new HttpError(404, "There is nothing here.");
@@ -124,7 +144,7 @@ const snapshot = (hub: Hub) => ({
   seq: hub.seq,
   state: hub.state,
   settings: hub.settings,
-  abilities: hub.abilities,
+  ...hub.offer,
 });
 
 /**
@@ -140,9 +160,11 @@ function stream(hub: Hub, response: ServerResponse, isWatching: boolean): void {
   const send = (event: string, data: unknown) =>
     response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   send("snapshot", snapshot(hub));
-  const unsubscribe = hub.subscribe((change) =>
-    change.type === "event" ? send("change", change.envelope) : send("settings", change.settings),
-  );
+  const unsubscribe = hub.subscribe((change) => {
+    if (change.type === "event") send("change", change.envelope);
+    else if (change.type === "settings") send("settings", change.settings);
+    else send("offer", change.offer);
+  });
   const leave = isWatching ? hub.enter() : undefined;
   const heartbeat = setInterval(() => response.write(": still here\n\n"), HEARTBEAT_MS);
   response.on("close", () => {

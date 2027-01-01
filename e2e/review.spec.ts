@@ -82,6 +82,69 @@ test("somebody can be let go, and does not come back", async ({ page }) => {
   expect(complaints).toEqual([]);
 });
 
+test("you can hire somebody, and talk to the CEO", async ({ page }) => {
+  await page.getByRole("button", { name: "Hire" }).click();
+  const panel = page.getByRole("complementary", { name: "Hire" });
+  const send = panel.getByRole("button", { name: "Hire" });
+  await send.click();
+  await expect(panel.getByRole("alert")).toHaveText("Say what needs doing first.");
+  await panel.getByLabel("What needs doing?").fill("Water the plants");
+  await send.click();
+  const file = page.getByRole("complementary", { name: "File of Water the plants" });
+  await expect(file.getByRole("progressbar", { name: /^Plan/ })).toBeVisible();
+
+  await page
+    .getByRole("navigation", { name: "Staff" })
+    .getByRole("button", { name: /^CEO/ })
+    .click();
+  const ceo = page.getByRole("complementary", { name: "File of CEO" });
+  await ceo.getByLabel("Talk to the CEO").fill("How is it going?");
+  await ceo.getByRole("button", { name: "Send" }).click();
+  await expect(ceo.getByText("How is it going?")).toBeVisible();
+  await expect(ceo.getByText(/^Understood/)).toBeVisible();
+  await expect(ceo.getByLabel("Talk to the CEO")).toHaveValue("");
+  expect(complaints).toEqual([]);
+});
+
+test("a new office opens in the folder you choose, and closes when you say so", async ({
+  page,
+}) => {
+  const { hub } = workshop;
+  const folders: string[] = [];
+  const officeId = "garden";
+  hub.addControls("gardener", { tell: async () => {}, close: async () => {} });
+  hub.addOpener("claude-code", {
+    open: async ({ folder, text }) => {
+      if (folder !== "/home/me/garden") throw new Error(`There is no folder ${folder}.`);
+      folders.push(folder);
+      const office = { id: officeId, title: text, source: "claude-code", via: "gardener", folder };
+      hub.publish({ type: "office.opened", office, ceo: { id: "gardener", provider: "Claude" } });
+      return officeId;
+    },
+  });
+  // The page hears of it without being loaded again.
+  await page.getByRole("button", { name: "Hire" }).click();
+  const panel = page.getByRole("complementary", { name: "Hire" });
+  await panel.getByRole("radio", { name: /^In a new office/ }).check();
+  await panel.getByLabel("What needs doing?").fill("Plan the garden");
+  const open = panel.getByRole("button", { name: "Open the office" });
+  await panel.getByLabel("Folder", { exact: true }).fill("/home/me/gardn");
+  await open.click();
+  await expect(panel.getByRole("alert")).toContainText("There is no folder /home/me/gardn.");
+  await panel.getByLabel("Folder", { exact: true }).fill("/home/me/garden");
+  await open.click();
+
+  const ceo = page.getByRole("complementary", { name: "File of CEO" });
+  await expect(ceo).toBeVisible();
+  await expect(page.getByLabel("Office", { exact: true })).toHaveValue(officeId);
+  expect(folders).toEqual(["/home/me/garden"]);
+  await ceo.getByRole("button", { name: "Close the office" }).click();
+  await ceo.getByRole("alertdialog").getByRole("button", { name: "Close the office" }).click();
+  await expect(page.getByRole("heading", { name: "The corner shop" })).toBeVisible();
+  // The browser says so by itself when the hub says no.
+  expect(complaints.filter((text) => !text.includes("502"))).toEqual([]);
+});
+
 test("the CEO can check the work instead of you", async ({ page }) => {
   // The choice has to show before the hub answers.
   await page.route("/api/settings", async (route) => {

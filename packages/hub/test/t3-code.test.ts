@@ -20,7 +20,8 @@ class FakeT3 {
   constructor(file = ":memory:") {
     this.db = new DatabaseSync(file);
     this.db.exec(`
-      create table projection_projects (project_id text primary key, title text);
+      create table projection_projects (project_id text primary key, title text, workspace_root text,
+        archived_at text, deleted_at text);
       create table ${T}threads (thread_id text primary key, project_id text, title text,
         default_provider text, created_at text, updated_at text, archived_at text, deleted_at text,
         payload_json text);
@@ -33,7 +34,7 @@ class FakeT3 {
         payload_json text);
       create table ${T}turn_items (turn_item_id text primary key, thread_id text, ordinal integer,
         type text, status text, payload_json text);
-      insert into projection_projects values ('p', 'corner-shop');
+      insert into projection_projects values ('p', 'corner-shop', '/work/corner-shop', null, null);
     `);
   }
 
@@ -59,6 +60,8 @@ class FakeT3 {
       createdAt?: Date;
       updatedAt?: Date;
       createdBy?: string;
+      model?: string;
+      worktreePath?: string;
     } = {},
   ): void {
     this.#put(`${T}threads`, {
@@ -71,7 +74,11 @@ class FakeT3 {
       archived_at: extra.archivedAt ?? null,
       deleted_at: null,
       payload_json: {
-        modelSelection: { model: "claude-opus-5-6" },
+        projectId: "p",
+        modelSelection: { instanceId: "claudeAgent", model: extra.model ?? "claude-opus-5-6" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        worktreePath: extra.worktreePath ?? null,
         settledAt: extra.settledAt ?? null,
         createdBy: extra.createdBy ?? "user",
         lineage: {
@@ -658,6 +665,117 @@ describe("from here", () => {
     });
     real.run("child:a1", 1, "interrupted", { completed: at(31) });
     await leaving;
+  });
+});
+
+describe("hiring", () => {
+  let real: FakeT3;
+  let launched: Record<string, unknown>[];
+  let clean: () => void;
+  const send = vi.fn(async () => {});
+
+  beforeEach(async () => {
+    launched = [];
+    send.mockClear();
+    const dir = mkdtempSync(join(tmpdir(), "t3-"));
+    real = new FakeT3(join(dir, "statev2.sqlite"));
+    real.thread(THREAD, { worktreePath: "/work/trees/one", updatedAt: at(2) });
+    real.run(THREAD, 1, "running");
+    real.helper("a1", "running");
+    real.thread("old", { model: "claude-haiku-5-5", updatedAt: at(1) });
+    const stop = await followT3(hub, {
+      dir,
+      now: () => now,
+      send,
+      launch: async (thread) => {
+        launched.push(thread);
+        const id = String(thread.threadId);
+        real.thread(id, { title: "Draw a logo", createdAt: at(30), updatedAt: at(30) });
+        real.prompt(id, "Draw a logo for the shop", at(30));
+        real.run(id, 1, "running", { prompt: at(30) });
+      },
+    });
+    clean = () => {
+      stop?.();
+      real.db.close();
+      rmSync(dir, { recursive: true });
+    };
+  });
+  afterEach(() => clean());
+
+  test("somebody for this office puts a thread next to the one of the CEO", async () => {
+    const agentId = (await hub.hire(OFFICE, { text: "Draw a logo for the shop" })) ?? "";
+    expect(launched).toMatchObject([
+      {
+        projectId: "p",
+        modelSelection: { model: "claude-opus-5-6" },
+        runtimeMode: "full-access",
+        workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/trees/one" },
+        initialMessage: { text: "Draw a logo for the shop" },
+      },
+    ]);
+    expect(agentId).toBe(`t3-thread:${launched[0]?.threadId}`);
+    expect(hub.state.agents[agentId]).toMatchObject({
+      officeId: OFFICE,
+      name: "Draw a logo",
+      status: "working",
+      isReachable: true,
+    });
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+
+    await hub.tell(agentId, "Make it round");
+    expect(send).toHaveBeenCalledWith(launched[0]?.threadId, "Make it round");
+
+    // After a restart, all there is to go by is the state.
+    const again = new T3Reader(hub, real.db, () => now);
+    again.look();
+    expect(Object.keys(hub.state.offices)).toEqual([OFFICE]);
+  });
+
+  test("a CEO opens an office that stays, and shows what it answers", async () => {
+    const [tool] = hub.tools;
+    expect(tool).toMatchObject({
+      source: "t3-code",
+      isPicky: true,
+      folders: [{ path: "/work/corner-shop", name: "corner-shop" }],
+      models: [
+        { id: "claudeAgent/claude-opus-5-6", name: "Claude · claude-opus-5-6" },
+        { id: "claudeAgent/claude-haiku-5-5", name: "Claude · claude-haiku-5-5" },
+      ],
+    });
+    const officeId = await hub.open("t3-code", {
+      folder: "/work/corner-shop",
+      text: "Draw a logo for the shop",
+      model: "claudeAgent/claude-haiku-5-5",
+    });
+    expect(launched[0]).toMatchObject({
+      modelSelection: { model: "claude-haiku-5-5" },
+      workspaceStrategy: { type: "root" },
+    });
+    expect(hub.state.offices[officeId]).toMatchObject({
+      isKept: true,
+      folder: "/work/corner-shop",
+    });
+
+    real.run(String(launched[0]?.threadId), 1, "completed", {
+      completed: at(31),
+      answer: "Here it is.",
+    });
+    const again = new T3Reader(hub, real.db, () => now);
+    again.look();
+    expect(hub.state.agents[`${officeId}:ceo`]).toMatchObject({
+      status: "idle",
+      lastPrompt: { text: "Draw a logo for the shop" },
+      lastAnswer: { text: "Here it is." },
+    });
+  });
+
+  test("says what is missing", async () => {
+    const open = (job: object) =>
+      hub.open("t3-code", { folder: "/work/corner-shop", text: "Hi", ...job });
+    await expect(open({ folder: "/elsewhere" })).rejects.toThrow("no project in that folder");
+    await expect(open({ model: "codex/gpt-9" })).rejects.toThrow("not used that model");
+    expect(launched).toEqual([]);
   });
 });
 

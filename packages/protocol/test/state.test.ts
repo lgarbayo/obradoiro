@@ -70,6 +70,20 @@ describe("the CEO", () => {
       lastPrompt: { text: "Ship it", at: 2000 },
     });
   });
+
+  test("is remembered for its last answer, until you say something else", () => {
+    const say = (text: string): WorkshopEvent => ({ type: "ceo.prompted", officeId: "o1", text });
+    const answer = (text: string): WorkshopEvent => ({
+      type: "ceo.answered",
+      officeId: "o1",
+      text,
+    });
+    const state = play(open, say("How is it going?"), answer("Well."));
+    expect(state.agents.ceo?.lastAnswer).toEqual({ text: "Well.", at: 3000 });
+    const late = { at: 1500, event: answer("Hello.") };
+    expect(reduce(state, late)).toBe(state);
+    expect(play(open, say("A"), answer("B"), say("C")).agents.ceo?.lastAnswer).toBeUndefined();
+  });
 });
 
 describe("hiring", () => {

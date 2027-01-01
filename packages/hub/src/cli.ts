@@ -63,6 +63,7 @@ async function main(): Promise<void> {
     home: openHome(demoHome),
   });
   const leave = values.demo ? playDemo(workshop.hub) : await followT3(workshop.hub);
+  if (!values.demo) workshop.runner.offer();
   console.log(`\n  Obradoiro is open\n\n  ${workshop.link}\n`);
   if (workshop.links.length) {
     console.log(
@@ -81,9 +82,10 @@ async function main(): Promise<void> {
     console.log(
       "  Leave this running and work in your own projects as always. Your agents show up",
     );
-    console.log("  on that page by themselves.\n");
+    console.log("  on that page by themselves. You can launch new ones from there too.\n");
   }
-  console.log("  Whoever has a link can come in. Press Ctrl+C to close.\n");
+  console.log("  Whoever has a link can come in. Press Ctrl+C to close: what you have opened from");
+  console.log("  the page in Claude Code or Codex stops too.\n");
 
   const close = async () => {
     leave?.();

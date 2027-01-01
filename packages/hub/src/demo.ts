@@ -234,6 +234,28 @@ They are served in the size of the screen, and the first one is no longer lazy.`
   },
 ];
 
+const ANSWER = `Understood. This company is made up, so nothing will come of it. With your own agents, what you say goes to the one that runs the office, and its answer comes back here.`;
+
+/** Whatever you ask for, somebody in the demo pretends to do it. */
+const yourJob = (text: string): Job => ({
+  name: text.trim().split("\n")[0]?.slice(0, 80) || "Something for you",
+  role: "Hired by you",
+  model: "sonnet",
+  startsAt: 0,
+  brief: text,
+  plan: ["Understand what you want", "Do it", "Check that it works"],
+  steps: [
+    [4, "think", "Reading what you asked for"],
+    [3, "say", "I know where to start."],
+    [7, "write", "Pretending to do it"],
+    [5, "run", "Pretending to check it"],
+  ],
+  report: `This company is made up, so I only pretended to work. With your own agents, this is where you would read what came out of it:
+
+> ${text.trim().split("\n").join("\n> ")}`,
+  revision: "I pretended again, this time with your notes in mind.",
+});
+
 export interface DemoOptions {
   /** 2 plays it twice as fast. */
   speed?: number;
@@ -253,6 +275,8 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
     });
   /** What is needed to call people back, by agent id. */
   const jobs = new Map<string, { job: Job; round: number }>();
+  /** How many you have hired. */
+  let hires = 0;
   const isGone = (agentId: string) => hub.state.agents[agentId]?.status === "dismissed";
 
   const handIn = async (agentId: string): Promise<void> => {
@@ -282,7 +306,7 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
   };
 
   const doJob = async (agentId: string, job: Job): Promise<void> => {
-    await wait(job.startsAt);
+    if (job.startsAt) await wait(job.startsAt);
     const { name, role, model, brief } = job;
     jobs.set(agentId, { job, round: 0 });
     tell({
@@ -334,6 +358,18 @@ export function playDemo(hub: Hub, { speed = 1 }: DemoOptions = {}): () => void 
       return "ceo";
     },
     stop: async () => {},
+    tell: async ({ agent: { status } }) => {
+      setTimeout(() => {
+        tell({ type: "ceo.answered", officeId: OFFICE, text: ANSWER });
+        if (status !== "idle") return;
+        tell({ type: "agent.status", officeId: OFFICE, agentId: CEO, status });
+      }, 2500 / speed);
+    },
+    hire: async ({ text }) => {
+      const agentId = `demo-yours-${++hires}`;
+      void doJob(agentId, yourJob(text));
+      return agentId;
+    },
   });
 
   void run();

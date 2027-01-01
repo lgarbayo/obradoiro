@@ -8,6 +8,13 @@ export const overNetwork: Line = {
   review: (reportId, verdict, feedback) => send("/api/reviews", { reportId, verdict, feedback }),
   configure: (change) => send("/api/settings", change),
   dismiss: (agentId) => send("/api/dismissals", { agentId }),
+  tell: (agentId, text) => send("/api/messages", { agentId, text }),
+  tools: () => ask("/api/tools"),
+  open: async (source, job) =>
+    (await send<{ officeId: string }>("/api/offices", { source, ...job })).officeId,
+  hire: async (officeId, job) =>
+    (await send<{ agentId?: string }>("/api/hires", { officeId, ...job })).agentId,
+  close: (officeId) => send("/api/closures", { officeId }),
 };
 
 const RETRY_MS = 2500;
@@ -49,6 +56,7 @@ function follow(): () => void {
     source.addEventListener("settings", ({ data }) => {
       useWorkshop.setState({ settings: JSON.parse(data) });
     });
+    source.addEventListener("offer", ({ data }) => useWorkshop.setState(JSON.parse(data)));
     source.onerror = async () => {
       again();
       const link = (await isLocked()) ? "locked" : "lost";
@@ -74,15 +82,19 @@ async function isLocked(): Promise<boolean> {
   }
 }
 
-/** Sends something to the hub. Throws with a message that can be shown. */
-async function send(path: string, body: unknown): Promise<unknown> {
+/** Sends something to the hub. */
+const send = <T>(path: string, body: unknown) =>
+  ask<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+/** Throws with a message that can be shown. */
+async function ask<T>(path: string, request?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    response = await fetch(path, request);
   } catch {
     throw new Error("The hub does not answer. Is it still running?");
   }

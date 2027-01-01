@@ -10,6 +10,9 @@ import { join } from "node:path";
 const at = Date.now();
 const [source, mode] = process.argv.slice(2);
 
+// What Obradoiro runs itself brings its own hooks. The ones you have connected would be one too many.
+if (process.env.OBRADOIRO_RUN && !["run", "stop"].includes(mode)) process.exit();
+
 let text = "";
 for await (const chunk of process.stdin) text += chunk;
 

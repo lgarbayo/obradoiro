@@ -65,6 +65,12 @@ export const workshopEvent = z.discriminatedUnion("type", [
       /** The tool the orchestrator runs in: "claude-code", "codex", "t3-code"... */
       source: line,
       project: line.optional(),
+      /** The folder they work in. */
+      folder: z.string().max(4000).optional(),
+      /** Who looks after it, when it is not the connector of its tool. */
+      via: line.optional(),
+      /** You opened it from here, so it stays open even when there is nobody else in it. */
+      isKept: z.boolean().optional(),
     }),
     ceo: z.object({
       id,
@@ -81,6 +87,8 @@ export const workshopEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("office.closed"), officeId: id }),
   /** You told the CEO something. */
   z.object({ type: z.literal("ceo.prompted"), officeId: id, text: longText }),
+  /** What the CEO said when it stopped, as Markdown. */
+  z.object({ type: z.literal("ceo.answered"), officeId: id, text: longText }),
   /** Also used when somebody who had finished is called back. */
   z.object({
     type: z.literal("agent.hired"),

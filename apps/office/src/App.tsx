@@ -4,16 +4,17 @@ import { Scene } from "./office/Scene.tsx";
 import { currentOffice, waitingReports } from "./offices.ts";
 import { Company, staffOf } from "./sim/company.ts";
 import { File } from "./ui/File.tsx";
+import { Hire } from "./ui/Hire.tsx";
 import { Letterhead } from "./ui/Letterhead.tsx";
 import { Staff } from "./ui/Staff.tsx";
 import { Tags } from "./ui/Tags.tsx";
-import { openFile, useView, visitOffice } from "./view.ts";
+import { openFile, startHiring, useView, visitOffice } from "./view.ts";
 import { follow, type Link, useWorkshop } from "./workshop.ts";
 
 export function App() {
   useEffect(follow, []);
   const { state, link } = useWorkshop();
-  const { officeId, personId } = useView();
+  const { officeId, personId, isHiring } = useView();
   const office = currentOffice(state, officeId);
   const tags = useRef(new Map<string, HTMLElement>());
 
@@ -45,7 +46,7 @@ export function App() {
   useEffect(() => {
     if (personId && !person && !isLeaving) openFile(null);
   }, [personId, person, isLeaving]);
-  const insets = useInsets(person !== undefined);
+  const insets = useInsets(person !== undefined || isHiring);
 
   /** Opens whatever is in the meeting room or, if that is nothing of yours, what came in first. */
   const review = () => {
@@ -77,6 +78,7 @@ export function App() {
       <Staff staff={staff} openId={personId} />
       {office && person && <File agent={person} office={office} state={state} />}
       {!office && <Notice link={link} />}
+      {isHiring && <Hire office={office} />}
     </main>
   );
 }
@@ -90,14 +92,14 @@ const onNarrow = (listener: () => void) => {
 };
 
 /** What the panels cover of the scene. The stylesheet has the same sizes. */
-function useInsets(fileOpen: boolean): Insets {
+function useInsets(panelOpen: boolean): Insets {
   const small = useSyncExternalStore(onNarrow, () => narrow.matches);
   return useMemo(
     () =>
       small
-        ? { left: 0, right: 0, top: 70, bottom: fileOpen ? innerHeight * 0.6 : 70 }
-        : { left: 264, right: fileOpen ? 440 : 0, top: 30, bottom: 0 },
-    [small, fileOpen],
+        ? { left: 0, right: 0, top: 70, bottom: panelOpen ? innerHeight * 0.6 : 70 }
+        : { left: 264, right: panelOpen ? 440 : 0, top: 30, bottom: 0 },
+    [small, panelOpen],
   );
 }
 
@@ -117,6 +119,7 @@ const PLACE = PACKAGE ? "in a terminal" : "in the folder of Obradoiro";
 
 /** What to show when there is no company to look at. */
 function Notice({ link }: { link: Link }) {
+  const openers = useWorkshop(({ openers }) => openers);
   if (link === "opening") return null;
   if (link !== "open") {
     const [title, text] = {
@@ -143,6 +146,13 @@ function Notice({ link }: { link: Link }) {
       <p>
         <code>{PACKAGE ?? "npm start --"} connect</code>
       </p>
+      {openers.length > 0 && (
+        <p className="verdicts">
+          <button type="button" className="main" onClick={startHiring}>
+            Open an office from here
+          </button>
+        </p>
+      )}
     </section>
   );
 }

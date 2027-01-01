@@ -1,5 +1,5 @@
-import type { Ability } from "@obradoiro/hub/hub";
-import type { Verdict } from "@obradoiro/protocol";
+import type { Ability, Job, Offer, OpenTool } from "@obradoiro/hub/hub";
+import type { Office, Verdict } from "@obradoiro/protocol";
 import { emptyWorkshop, type WorkshopState } from "@obradoiro/protocol/state";
 import { create } from "zustand";
 
@@ -15,13 +15,11 @@ export interface Settings {
   review: "you" | "ceo";
 }
 
-interface Workshop {
+interface Workshop extends Offer {
   link: Link;
   seq: number;
   state: WorkshopState;
   settings: Settings;
-  /** What can be done from here in each tool. */
-  abilities: Record<string, Ability[]>;
 }
 
 /** The workshop as the hub tells it. */
@@ -31,7 +29,13 @@ export const useWorkshop = create<Workshop>(() => ({
   state: emptyWorkshop(),
   settings: { review: "you" },
   abilities: {},
+  openers: [],
 }));
+
+const NONE: Ability[] = [];
+/** What can be done from here in an office. */
+export const useAbilities = (office: Office | undefined): Ability[] =>
+  useWorkshop(({ abilities }) => abilities[office?.via ?? office?.source ?? ""] ?? NONE);
 
 /** The way to a hub. Whatever is asked of it throws with a message that can be shown. */
 export interface Line {
@@ -40,6 +44,13 @@ export interface Line {
   review(reportId: string, verdict: Verdict, feedback?: string): Promise<unknown>;
   configure(change: Partial<Settings>): Promise<unknown>;
   dismiss(agentId: string): Promise<unknown>;
+  tell(agentId: string, text: string): Promise<unknown>;
+  tools(): Promise<OpenTool[]>;
+  /** Gives back the id of the office. */
+  open(source: string, job: Job & { folder: string }): Promise<string>;
+  /** Gives back who it is, unless the CEO is the one who has to hire them. */
+  hire(officeId: string, job: Job): Promise<string | undefined>;
+  close(officeId: string): Promise<unknown>;
 }
 
 let line: Line;
@@ -56,6 +67,49 @@ export const review: Line["review"] = (...verdict) => line.review(...verdict);
 
 /** Lets an employee go, or stops the CEO. */
 export const dismiss: Line["dismiss"] = (agentId) => line.dismiss(agentId);
+
+/** Says something to the CEO, or to an employee who is reachable. */
+export const tell: Line["tell"] = (agentId, text) => line.tell(agentId, text);
+
+/** The tools that new offices can be opened in. */
+export const tools: Line["tools"] = () => line.tools();
+
+/** Opens an office, and waits until it is here. */
+export const open: Line["open"] = async (source, job) => {
+  const officeId = await line.open(source, job);
+  await arrival(({ offices }) => officeId in offices);
+  return officeId;
+};
+
+/** Gives somebody new something to do, and waits until they are here. */
+export const hire: Line["hire"] = async (officeId, job) => {
+  const agentId = await line.hire(officeId, job);
+  if (agentId) await arrival(({ agents }) => agentId in agents);
+  return agentId;
+};
+
+/** Closes an office that was opened from here. */
+export const close: Line["close"] = (officeId) => line.close(officeId);
+
+const ARRIVAL_MS = 5000;
+
+/** The answer of the hub and the news of what has changed come by different ways. */
+function arrival(isHere: (state: WorkshopState) => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (!isHere(useWorkshop.getState().state)) return;
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = useWorkshop.subscribe(look);
+    const timer = setTimeout(() => {
+      unsubscribe();
+      resolve();
+    }, ARRIVAL_MS);
+    look();
+  });
+}
 
 /** Changes the settings. It shows at once, and goes back to how it was if the hub says no. */
 export async function configure(change: Partial<Settings>): Promise<void> {

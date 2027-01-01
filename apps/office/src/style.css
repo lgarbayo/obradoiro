@@ -750,25 +750,32 @@ button {
   border-top: 2px solid var(--accent);
 }
 
-.review label {
+.review label,
+.hiring .sheet div > label,
+.hiring legend {
   display: block;
   margin-bottom: 4px;
   font-size: 13px;
   font-weight: 600;
 }
 
-.review textarea {
+.review textarea,
+.hiring .sheet div > :is(select, input) {
   display: block;
   width: 100%;
-  min-height: 56px;
-  max-height: 40vh;
   padding: 6px 9px;
-  field-sizing: content;
-  resize: vertical;
   border: 1.5px solid var(--ink);
+  border-radius: 0;
   background: var(--paper);
   color: inherit;
-  font: inherit;
+  font: 15px / 1.5 var(--text);
+}
+
+.review textarea {
+  min-height: 56px;
+  max-height: 40vh;
+  field-sizing: content;
+  resize: vertical;
 }
 
 .review :is(.aside, .complaint) {
@@ -807,10 +814,68 @@ button {
 }
 
 /* The accent is for what waits for you, and this does not. */
-.letgo .main,
-.letgo .main:hover {
+.plain {
+  border-color: var(--ink);
+}
+
+:is(.letgo, .plain, .notice) .main,
+:is(.letgo, .plain, .notice) .main:hover {
   border-color: var(--ink);
   background: var(--ink);
+}
+
+/* What you say, and the way to send it next to it. */
+.talk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: end;
+}
+
+.talk :is(label, .complaint) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* Somebody new */
+
+.hiring .head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.hiring :is(fieldset, legend) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hiring textarea {
+  min-height: 104px;
+}
+
+.hiring .sheet > fieldset {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  padding: 16px 18px;
+}
+
+.hiring .path {
+  margin-top: -10px;
+  overflow-wrap: anywhere;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.notice .verdicts {
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.notice .verdicts button {
+  flex: none;
 }
 
 .next button {
@@ -920,6 +985,10 @@ button {
     max-height: 66%;
     border-width: 2px 0 0;
     animation-name: slide-up;
+  }
+
+  .hiring textarea {
+    min-height: 56px;
   }
 
   @keyframes slide-up {

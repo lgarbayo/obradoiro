@@ -66,7 +66,9 @@ export function connect(
   const node = options.node ?? findNode();
   const ours =
     tool === "claude"
-      ? claudeHooks(node, script, options.version ?? versionOf("claude"))
+      ? claudeHooks(node, script, {
+          isRecent: isAtLeast(options.version ?? versionOf("claude") ?? "", RECENT_CLAUDE),
+        })
       : codexHooks(node, script);
   const hooks: Record<string, Groups> = { ...clean.hooks };
   for (const [event, groups] of Object.entries(ours)) {
@@ -97,6 +99,29 @@ export function isInstalled(tool: Tool, dir?: string): boolean {
   return onPath(tool).length > 0 || existsSync(dirname(settingsFile(tool, dir)));
 }
 
+/** It takes a moment to ask, and it is asked before every run. */
+let claudeVersion: string | undefined;
+
+/** The settings that bring our hooks to a single run of Claude Code, connected or not. */
+export function hooksForOneRun(home: Home): string {
+  const script = join(home.dir, SCRIPT);
+  copyFileSync(join(import.meta.dirname, SCRIPT), script);
+  claudeVersion ??= versionOf("claude") ?? "";
+  const isRecent = isAtLeast(claudeVersion, RECENT_CLAUDE);
+  return JSON.stringify({ hooks: claudeHooks(findNode(), script, { isRecent, isOurRun: true }) });
+}
+
+/** Whether you have told Claude Code what it may do without asking. */
+export function hasOwnMode(dir?: string): boolean {
+  const file = settingsFile("claude", dir);
+  try {
+    const { permissions } = readSettings(file) ?? {};
+    return Boolean((permissions as { defaultMode?: string } | undefined)?.defaultMode);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether Claude Code looks before every step if it has to stop. */
 export function hasGuard(home: Home, dir?: string): boolean {
   const script = join(home.dir, SCRIPT);
@@ -123,12 +148,16 @@ function settingsFile(tool: Tool, dir?: string): string {
     : join(dir ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"), "hooks.json");
 }
 
-function claudeHooks(node: string, script: string, version = ""): Record<string, Groups> {
-  const isRecent = isAtLeast(version, RECENT_CLAUDE);
-  const run = (extra: Handler = {}, ...args: string[]): Handler => ({
+/** In a run of ours, nobody has to wait for the CEO to be called: it just runs again. */
+function claudeHooks(
+  node: string,
+  script: string,
+  { isRecent = false, isOurRun = false },
+): Record<string, Groups> {
+  const run = (extra: Handler = {}, mode = isOurRun ? "run" : undefined): Handler => ({
     type: "command",
     command: node,
-    args: [script, "claude-code", ...args],
+    args: [script, "claude-code", ...(mode ? [mode] : [])],
     ...extra,
   });
   // Everything runs in the background, except what has to hold an agent back.
@@ -146,7 +175,9 @@ function claudeHooks(node: string, script: string, version = ""): Record<string,
     ],
     Stop: [
       {
-        hooks: [isRecent ? run({ asyncRewake: true, timeout: REST_SECONDS }, "wait") : run()],
+        hooks: [
+          isRecent && !isOurRun ? run({ asyncRewake: true, timeout: REST_SECONDS }, "wait") : run(),
+        ],
       },
     ],
     SessionEnd: [{ hooks: [run()] }],
@@ -240,7 +271,7 @@ function findNode(): string {
 }
 
 /** Every place on the path where a command is. */
-function onPath(command: string): string[] {
+export function onPath(command: string): string[] {
   const names = process.platform === "win32" ? [`${command}.exe`, `${command}.cmd`] : [command];
   return (process.env.PATH ?? "")
     .split(delimiter)

@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Activity, carrierOf, latestReport, type WorkshopEvent } from "@obradoiro/protocol";
-import type { Controls, Hub } from "../hub.ts";
+import type { Controls, Folder, Hub, Model, Opener } from "../hub.ts";
 import {
   describeChange,
   describeCommand,
@@ -49,6 +50,7 @@ interface ThreadRow {
   id: string;
   title: string;
   project: string | null;
+  folder: string | null;
   provider: string;
   model: string | null;
   run: string | null;
@@ -107,6 +109,16 @@ interface RunOf {
   origin: string | null;
 }
 
+/** What T3 Code needs to know to open a thread like another one. */
+interface Setup {
+  projectId: string;
+  modelSelection: { instanceId: string; model: string };
+  runtimeMode: string;
+  interactionMode: string;
+  branch?: string | null;
+  worktreePath?: string | null;
+}
+
 /** How far somebody's work has been read. */
 interface Bookmark {
   ordinal: number;
@@ -122,6 +134,8 @@ export interface T3Options {
   send?: (threadId: string, message: string) => Promise<unknown>;
   /** Has something done to a thread. */
   order?: (command: Record<string, unknown>) => Promise<unknown>;
+  /** Opens a thread. */
+  launch?: (thread: Record<string, unknown>) => Promise<unknown>;
 }
 
 export const findT3 = (
@@ -140,9 +154,44 @@ export async function followT3(
   if (!file) return undefined;
   const reader = new T3Reader(hub, await open(file), options.now);
   const line = new T3Line(dirname(file));
-  const { send = sendWithCli, order = (command) => line.order(command) } = options;
+  const {
+    send = (threadId, text) =>
+      runT3(["thread", "send", "--base-dir", dirname(dirname(file)), threadId, "-"], text),
+    order = (command) => line.order(command),
+    launch = (thread) => line.ask("orchestration.launchThread", thread),
+  } = options;
+  const openThread = async (setup: Setup, text: string, prepare: (threadId: string) => void) => {
+    const threadId = randomUUID();
+    prepare(threadId);
+    await launch({ commandId: randomUUID(), threadId, ...threadLike(setup, text) });
+    reader.look();
+    return threadId;
+  };
+  hub.addOpener(T3_CODE, {
+    isPicky: true,
+    folders: () => reader.projects(),
+    models: () => reader.models(),
+    open: async ({ folder, text, model }) => {
+      const setup = reader.setupFor(folder, model);
+      let officeId = "";
+      await openThread(setup, text, (threadId) => {
+        officeId = reader.keep(threadId);
+      });
+      return officeId;
+    },
+  } satisfies Opener);
   hub.addControls(T3_CODE, {
     notes: bringNotes(hub, send),
+    tell: async ({ office, agent, text }) => {
+      if (agent.status === "waiting") throw new Error(ANSWER_FIRST);
+      await send(threadOf(office.id, agent.id), text);
+    },
+    hire: async ({ office, text, model }) => {
+      const boss = office.id.slice(PREFIX.length);
+      const setup = reader.setupLike(boss, model);
+      const id = await openThread(setup, text, (threadId) => reader.adopt(threadId, boss));
+      return agentOfThread(id);
+    },
     stop: async ({ office, agent }) => {
       const command = reader.howToStop(office.id, agent.id);
       if (!command) return;
@@ -175,7 +224,7 @@ export async function followT3(
 
 const RELATION = "json_extract(t.payload_json, '$.lineage.relationshipToParent')";
 /** Only the first message says who launched a thread. Later ones can come from anywhere. */
-const THREADS = `select t.thread_id as id, t.title, p.title as project,
+const THREADS = `select t.thread_id as id, t.title, p.title as project, p.workspace_root as folder,
     t.default_provider as provider, t.created_at as createdAt,
     json_extract(t.payload_json, '$.modelSelection.model') as model,
     json_extract(t.payload_json, '$.settledAt') as settledAt,
@@ -215,6 +264,10 @@ export class T3Reader {
   readonly #bookmarks = new Map<string, Bookmark>();
   /** What T3 Code calls each sub-agent, by agent id. */
   readonly #helpers = new Map<string, string>();
+  /** The threads that you have launched from here, and for whom they work. */
+  readonly #adopted = new Map<string, string>();
+  /** Those that you have opened an office with. */
+  readonly #kept = new Set<string>();
   /** The threads that each thread has launched. */
   #launched = new Map<string, ThreadRow[]>();
   #version: unknown;
@@ -228,6 +281,98 @@ export class T3Reader {
 
   close(): void {
     this.#db.close();
+  }
+
+  /** The folders that T3 Code can work in. */
+  projects(): Folder[] {
+    return this.#all<{ path: string; name: string }>(
+      `select workspace_root as path, title as name from projection_projects p
+      where deleted_at is null and archived_at is null
+      order by (select max(t.updated_at) from ${TABLE}threads t
+        where t.project_id = p.project_id) desc`,
+    );
+  }
+
+  /** The models you have used, the last one first. */
+  models(): Model[] {
+    return this.#all<{ tool: string; model: string }>(
+      `select json_extract(payload_json, '$.modelSelection.instanceId') as tool,
+        json_extract(payload_json, '$.modelSelection.model') as model
+      from ${TABLE}threads where deleted_at is null and model is not null
+      group by 1, 2 order by max(updated_at) desc limit 12`,
+    ).map(({ tool, model }) => ({
+      id: `${tool}/${model}`,
+      name: [nameOf(tool), model].filter(Boolean).join(" · "),
+    }));
+  }
+
+  /** How to open a thread in a folder: like the last one you had there or, if none, anywhere. */
+  setupFor(folder: string, model?: string): Setup {
+    const [project] = this.#all<{ id: string }>(
+      `select project_id as id from projection_projects
+      where workspace_root = ? and deleted_at is null and archived_at is null`,
+      folder,
+    );
+    if (!project) throw new Error("T3 Code has no project in that folder. Add it there first.");
+    const last =
+      this.#setup("project_id = ?", project.id) ?? this.#setup("deleted_at is null") ?? undefined;
+    if (!last) throw new Error("Open a first thread in T3 Code, so that there is one to go by.");
+    return this.#with(model, { ...last, projectId: project.id, branch: null, worktreePath: null });
+  }
+
+  /** How to open a thread next to another one, in the same place. */
+  setupLike(threadId: string, model?: string): Setup {
+    const setup = this.#setup("thread_id = ?", threadId);
+    if (!setup) throw new Error("That thread is not in T3 Code any more.");
+    return this.#with(model, setup);
+  }
+
+  #setup(where: string, ...values: string[]): Setup | undefined {
+    const [thread] = this.#all<{ payload: string }>(
+      `select payload_json as payload from ${TABLE}threads
+      where ${where} and json_extract(payload_json, '$.modelSelection.model') is not null
+      order by coalesce(json_extract(payload_json, '$.createdBy'), '') = 'user' desc,
+        updated_at desc limit 1`,
+      ...values,
+    );
+    return thread && (parse(thread.payload) as Setup);
+  }
+
+  #with(model: string | undefined, setup: Setup): Setup {
+    if (!model) return setup;
+    const slash = model.indexOf("/");
+    const chosen = this.#setup(
+      `json_extract(payload_json, '$.modelSelection.instanceId') = ?
+        and json_extract(payload_json, '$.modelSelection.model') = ?`,
+      model.slice(0, slash),
+      model.slice(slash + 1),
+    );
+    if (!chosen) throw new Error("You have not used that model in T3 Code yet.");
+    return { ...setup, modelSelection: chosen.modelSelection };
+  }
+
+  /** A thread that you are about to launch for another one. */
+  adopt(threadId: string, boss: string): void {
+    this.#adopted.set(threadId, boss);
+  }
+
+  /** A thread that you are about to open an office with. Gives back which one. */
+  keep(threadId: string): string {
+    this.#kept.add(threadId);
+    return officeOfThread(threadId);
+  }
+
+  /** Whoever it works for, if you launched it from here. The state remembers it after a restart. */
+  #bossOf(threadId: string): string | null {
+    const adopted = this.#adopted.get(threadId);
+    if (adopted) return adopted;
+    const officeId = this.#hub.state.agents[agentOfThread(threadId)]?.officeId;
+    return officeId?.startsWith(PREFIX) ? officeId.slice(PREFIX.length) : null;
+  }
+
+  #isKept(threadId: string): boolean {
+    const office = this.#hub.state.offices[officeOfThread(threadId)];
+    return this.#kept.has(threadId) || office?.isKept === true;
   }
 
   /** The order that stops somebody, or undefined when there is nothing to stop. */
@@ -274,7 +419,9 @@ export class T3Reader {
 
   /** The threads that run a company, and who has launched whom. */
   #companies(since: string): ThreadRow[] {
-    const threads = new Map(this.#recent(since).map((thread) => [thread.id, thread]));
+    const recent = this.#recent(since);
+    for (const thread of recent) thread.launcher ??= this.#bossOf(thread.id);
+    const threads = new Map(recent.map((thread) => [thread.id, thread]));
     const companies = new Map<ThreadRow, ThreadRow[]>();
     const launched = new Map<string, Set<ThreadRow>>();
     for (const thread of [...threads.values()]) {
@@ -293,7 +440,10 @@ export class T3Reader {
 
     const isOpen = ([home, everybody]: [ThreadRow, ThreadRow[]]) =>
       everybody.some(({ run }) => ceoState(run) !== "idle") ||
-      (!home.settledAt && (home.hasHelpers > 0 || everybody.some((thread) => thread !== home)));
+      (!home.settledAt &&
+        (home.hasHelpers > 0 ||
+          everybody.some((thread) => thread !== home) ||
+          this.#isKept(home.id)));
     return [...companies].filter(isOpen).map(([home]) => home);
   }
 
@@ -321,6 +471,7 @@ export class T3Reader {
       threads.get(row.id) ?? this.#all<ThreadRow>(`${THREADS} and t.thread_id = ?`, row.id)[0];
     // It was there first. This also keeps two threads from working for each other.
     if (!boss || byAge(boss, thread) >= 0) return undefined;
+    boss.launcher ??= this.#bossOf(boss.id);
     threads.set(boss.id, boss);
     return boss;
   }
@@ -335,6 +486,8 @@ export class T3Reader {
         title: short(thread.title || "Untitled", 200),
         source: T3_CODE,
         project: thread.project ? short(thread.project) : undefined,
+        folder: thread.folder ?? undefined,
+        isKept: this.#kept.has(thread.id) || undefined,
       },
       ceo: { id: ceoId, provider: nameOf(thread.provider), model: thread.model ?? undefined },
     });
@@ -354,6 +507,12 @@ export class T3Reader {
     this.#watch(officeId, ceoId, thread.id);
     const status = ceoState(thread.run);
     this.#hub.publish({ type: "agent.status", officeId, agentId: ceoId, status });
+    const run = status === "idle" ? this.#lastRun(thread.id) : undefined;
+    const answer = run && this.#lastWords(run.id);
+    if (run && answer) {
+      const at = time(run.completedAt) ?? this.#now();
+      this.#hub.publish({ type: "ceo.answered", officeId, text: answer }, at);
+    }
     this.#visitHelpers(officeId, thread.id, ceoId);
     this.#missLaunched(officeId);
   }
@@ -672,6 +831,29 @@ function ceoState(run: string | null): "working" | "waiting" | "idle" {
   return ["queued", "preparing", "starting", "running"].includes(run ?? "") ? "working" : "idle";
 }
 
+/** T3 Code would take whatever you say for the answer. */
+const ANSWER_FIRST = "It has a question for you in T3 Code. Answer that one first.";
+
+/** The thread of somebody who has one: an employee who was launched as a thread, or the CEO. */
+const threadOf = (officeId: string, agentId: string): string =>
+  agentId.startsWith(LAUNCHED) ? agentId.slice(LAUNCHED.length) : officeId.slice(PREFIX.length);
+
+function threadLike(setup: Setup, text: string) {
+  const { projectId, modelSelection, runtimeMode, interactionMode, branch, worktreePath } = setup;
+  return {
+    projectId,
+    modelSelection,
+    runtimeMode,
+    interactionMode,
+    title: short(text),
+    generateTitle: true,
+    workspaceStrategy: worktreePath
+      ? { type: "existing_worktree", worktreePath, ...(branch && { branch }) }
+      : { type: "root" },
+    initialMessage: { text, attachments: [] },
+  };
+}
+
 /**
  * Your notes travel as a message from you: to the thread that did the work or, for a sub-agent, to
  * the one that gave it out.
@@ -680,20 +862,14 @@ const bringNotes =
   (hub: Hub, send: NonNullable<T3Options["send"]>): Controls["notes"] =>
   async ({ office, agent, feedback }) => {
     const carrier = carrierOf(hub.state, agent);
-    // T3 Code would take the notes for the answer.
-    if (carrier.status === "waiting") {
-      throw new Error("It has a question for you in T3 Code. Answer that one first.");
-    }
-    const threadId = carrier.id.startsWith(LAUNCHED)
-      ? carrier.id.slice(LAUNCHED.length)
-      : office.id.slice(PREFIX.length);
+    if (carrier.status === "waiting") throw new Error(ANSWER_FIRST);
     const isDirect = carrier.id === agent.id;
-    await send(threadId, isDirect ? notesForAgent(feedback) : notesForCeo(agent, feedback));
+    await send(
+      threadOf(office.id, carrier.id),
+      isDirect ? notesForAgent(feedback) : notesForCeo(agent, feedback),
+    );
     return isDirect ? "agent" : "ceo";
   };
-
-const sendWithCli = (threadId: string, message: string) =>
-  runT3(["thread", "send", threadId, "-"], message);
 
 async function open(file: string): Promise<DatabaseSync> {
   // Node prints a warning the first time SQLite is used, and nobody can do anything about it.

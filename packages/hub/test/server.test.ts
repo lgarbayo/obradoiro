@@ -123,7 +123,11 @@ describe("events", () => {
       data: {
         seq: 0,
         settings: { review: "you" },
-        abilities: { "claude-code": ["notes", "stop-later"], codex: ["notes"] },
+        abilities: {
+          "claude-code": ["notes", "tell", "stop"],
+          codex: ["notes", "tell"],
+          runner: ["tell", "notes", "stop", "close"],
+        },
       },
     });
     expect(workshop.hub.viewers).toBe(1);
@@ -135,6 +139,18 @@ describe("events", () => {
     });
     stop.abort();
     await expect.poll(() => workshop.hub.viewers).toBe(0);
+  });
+
+  test("come with what can be done from here, also when that changes", async () => {
+    const stop = new AbortController();
+    const stream = listen(stop.signal);
+    expect((await stream.next()).value).toMatchObject({ data: { openers: [] } });
+    workshop.hub.addOpener("test", { open: async () => "o1" });
+    expect((await stream.next()).value).toMatchObject({
+      event: "offer",
+      data: { openers: ["test"], abilities: { codex: ["notes", "tell"] } },
+    });
+    stop.abort();
   });
 
   test("reach a window in the background too, but nobody is watching there", async () => {

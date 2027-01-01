@@ -70,7 +70,12 @@ test("without 3D there is still a company to run", async ({ page }) => {
   await file.getByRole("button", { name: "Approve" }).click();
   await expect(file).toContainText("You approved this");
 
-  await file.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Hire" }).click();
+  const panel = page.getByRole("complementary", { name: "Hire" });
+  await panel.getByLabel("What needs doing?").fill("Water the plants");
+  await panel.getByRole("button", { name: "Hire" }).click();
+  await expect(page.getByRole("complementary", { name: "File of Water the plants" })).toBeVisible();
+
   await page.getByRole("button", { name: /^CEO/ }).click();
   await page.getByRole("radio", { name: /^The CEO/ }).check();
   await expect(page.getByRole("button", { name: /^Review \d+ reports?$/ })).toHaveCount(0);

@@ -9,6 +9,7 @@ import { describeTool, describeWords, short } from "./describe.ts";
 import type { Guard } from "./guard.ts";
 import { notesForAgent, notesForCeo } from "./notes.ts";
 import { Planner } from "./plan.ts";
+import { RUNNER } from "./runner.ts";
 import { agentIdOf, agentOfThread, officeOfThread, T3_CODE } from "./t3-code.ts";
 import { lastSaid } from "./transcript.ts";
 
@@ -66,12 +67,15 @@ const TOOLS = {
 
 export interface DeskOptions {
   farewellMs?: number;
+  listenMs?: number;
   /** What stops the agents of Claude Code. Codex has nothing like it. */
   guard?: Guard;
 }
 
 /** Time to see the last reaction before the lights go out. */
 const FAREWELL_MS = 10_000;
+/** How long a CEO with nobody at work listens to you. It takes a process, so it is not forever. */
+const LISTEN_MS = 60 * 60_000;
 const HIRES = /^(Agent|Task)$|spawn_agent$/;
 /** After these, an order to stop has been carried out or makes no sense any more. */
 const EVENTS_OVER = new Set([
@@ -103,22 +107,29 @@ export class FrontDesk {
   readonly #planner = new Planner();
   /** The last thing each of them said, by its id in the transcript. */
   readonly #said = new Map<string, string>();
+  /** What you have told each CEO while it was busy, by office. */
+  readonly #messages = new Map<string, string[]>();
   /** The CEOs that are resting and can be woken up, by office. */
   readonly #lines = new Map<string, (notes?: string) => void>();
   /** Offices whose session is over. They close when there is nothing left to read. */
   readonly #ended = new Map<string, { at: number; timer?: NodeJS.Timeout }>();
   readonly #farewellMs: number;
+  readonly #listenMs: number;
   readonly #guard: Guard | undefined;
 
-  constructor(hub: Hub, { farewellMs = FAREWELL_MS, guard }: DeskOptions = {}) {
+  constructor(
+    hub: Hub,
+    { farewellMs = FAREWELL_MS, listenMs = LISTEN_MS, guard }: DeskOptions = {},
+  ) {
+    this.#listenMs = listenMs;
     this.#hub = hub;
     this.#farewellMs = farewellMs;
     this.#guard = guard;
     const notes = this.#bringNotes;
-    hub.addControls("claude-code", { notes, stop: guard && this.#stop, stopsLater: true });
-    hub.addControls("codex", { notes });
+    const tell = this.#tell;
+    hub.addControls("claude-code", { notes, tell, stop: guard && this.#stop });
+    hub.addControls("codex", { notes, tell });
     hub.subscribe(() => {
-      for (const [officeId, hangUp] of this.#lines) if (!this.#isExpecting(officeId)) hangUp();
       for (const officeId of this.#ended.keys()) this.#closeSoon(officeId);
     });
   }
@@ -127,7 +138,7 @@ export class FrontDesk {
     const { source, thread, input } = call;
     const event = input.hook_event_name;
     // T3 Code says everything about its own threads. All that is missing there is the wait.
-    const isT3 = thread !== undefined && T3_CODE in this.#hub.abilities;
+    const isT3 = thread !== undefined && T3_CODE in this.#hub.offer.abilities;
     if (isT3 && event !== "SubagentStop") return {};
 
     // Whatever it was told to stop, it has stopped or been told to go on.
@@ -136,6 +147,9 @@ export class FrontDesk {
     const officeId = isT3
       ? this.#officeOf(thread, agentIdOf(TOOLS[source].prefix, input.agent_id ?? ""))
       : `${TOOLS[source].prefix}:${input.session_id}`;
+    // The runner knows when a turn of its own begins and ends, and what you have said.
+    const isOurRun = this.#hub.state.offices[officeId]?.via === RUNNER;
+    if (isOurRun && ["SessionEnd", "UserPromptSubmit"].includes(event)) return {};
     if (event === "SessionEnd") return this.#goHome(officeId, call.at);
 
     const ended = this.#ended.get(officeId);
@@ -195,6 +209,7 @@ export class FrontDesk {
         title: short(input.session_title || project || "New office"),
         source,
         project: project || undefined,
+        folder: input.cwd,
       },
       ceo: { id: `${officeId}:ceo`, provider: TOOLS[tool].provider },
     });
@@ -368,6 +383,8 @@ export class FrontDesk {
     signal: AbortSignal,
   ): Answer | Promise<Answer> {
     this.#set(officeId, ceoId, "idle");
+    const text = input.last_assistant_message?.trim();
+    if (text) this.#hub.publish({ type: "ceo.answered", officeId, text });
     this.#countHeads(officeId, ceoId, input.background_tasks);
 
     const deliver = (notes: string): Answer => {
@@ -377,11 +394,16 @@ export class FrontDesk {
     };
     const notes = this.#takeNotes(officeId);
     if (notes) return deliver(notes);
-    if (!canWait || !this.#isExpecting(officeId)) return {};
+    if (!canWait) return {};
 
     return new Promise((resolve) => {
       this.#lines.get(officeId)?.();
+      // You may have something to say, but not forever.
+      const timer = setInterval(() => {
+        if (!this.#isExpecting(officeId)) hangUp();
+      }, this.#listenMs).unref();
       const hangUp = (notes?: string) => {
+        clearInterval(timer);
         if (this.#lines.get(officeId) === hangUp) this.#lines.delete(officeId);
         resolve(notes ? deliver(notes) : {});
       };
@@ -430,6 +452,15 @@ export class FrontDesk {
     return "ceo";
   };
 
+  #tell: NonNullable<Controls["tell"]> = async ({ office, text }) => {
+    const line = this.#lines.get(office.id);
+    if (line) return line(text);
+    if (!isBusy(this.#hub.state.agents[office.ceoId])) {
+      throw new Error("It is at rest and cannot hear you from here. Write to it where it runs.");
+    }
+    this.#messages.set(office.id, [...(this.#messages.get(office.id) ?? []), text]);
+  };
+
   /** It happens on their next step: nothing can reach them in the middle of one. */
   #stop: NonNullable<Controls["stop"]> = async ({ office, agent }) => {
     if (!this.#guard?.isOn) {
@@ -452,7 +483,9 @@ export class FrontDesk {
       const { name } = this.#hub.state.agents[agentId] ?? { name: "somebody who left" };
       return notesForCeo({ id: agentId, name }, feedback);
     });
-    return notes.join("\n\n---\n\n") || undefined;
+    const messages = this.#messages.get(officeId) ?? [];
+    this.#messages.delete(officeId);
+    return [...messages, ...notes].join("\n\n---\n\n") || undefined;
   }
 
   /** Whether there is, or soon will be, a report you could have something to say about. */

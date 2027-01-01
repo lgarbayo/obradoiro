@@ -38,6 +38,7 @@ Built in small versions. All of these are in:
 | v1.0    | Open to everybody: public code, on npm, and the demo on the web   |
 | v1.1    | The work of every agent, step by step, and how its plan is going  |
 | v1.2    | Letting people go: agents can be stopped from the office          |
+| v1.3    | Hiring, opening offices and talking to the CEO from the office    |
 
 ## Get started
 
@@ -68,6 +69,8 @@ its employees. To see somebody get hired right away, ask for this in any of them
 
 > Use a sub-agent to count the files in this folder.
 
+You can also start from the office itself: press [**Hire**](#hire-from-the-office).
+
 To see a company at work without any agents, run `npx obradoiro --demo`.
 
 Only this machine can open it. To come in from your phone or another computer, say which address to
@@ -84,6 +87,23 @@ There is nothing to update: `npx` brings the newest version each time.
 Click on anybody, in the office or in the list, to open their file. It says what they are doing right
 now, what they have planned and how much of it is done, and every step so far: what they said, which
 files they changed, which commands they ran. Click on a step to read all of it.
+
+## Hire from the office
+
+Press **Hire**, say what needs doing, and choose where:
+
+- **In this office.** In T3 Code, somebody new starts right away in a thread of their own. In Claude Code
+  and Codex, the CEO gets what you wrote and hires somebody for it.
+- **In a new office.** Choose the tool, the folder and the model, and a new CEO gets to work there. In T3
+  Code it is a thread like any other, and you will find it there too.
+
+To talk to the CEO, open its file and write at the bottom. Its answer comes back to the same place. In T3
+Code you can talk to the threads it has launched too. A conversation that you began yourself in Claude
+Code or Codex hears you while it works, and in Claude Code for an hour after that.
+
+The offices that you open here in Claude Code and Codex have no window, so there is nobody to ask for
+permission. They can change the files in their folder, and for the rest they follow your settings of each
+tool. They stop when you close Obradoiro. To go on another day, open it and talk to the CEO.
 
 ## Review the work
 
@@ -103,7 +123,8 @@ If you would rather not check everything, click on the CEO and let them approve 
 If an agent is on the wrong track, or you do not need it any more, open its file and press **Let go**.
 It is really stopped first, and then it packs its things. Its boss hears that it was stopped and goes on
 with the rest. In the file of the CEO the button says **Stop**: it drops what it is doing, and you can
-carry on with it where you always talk to it.
+carry on with it afterwards. An office that you opened from here in Claude Code or Codex can be closed
+from there too, once it is at rest.
 
 - **In T3 Code** they stop right away.
 - **In Claude Code** they stop the next time they use a tool. If you connected it before v1.2, run
@@ -124,9 +145,9 @@ npx obradoiro connect
 
 **T3 Code** comes in on its own. Every thread you open is an office while it is working or has given
 work to others. Its employees are the sub-agents it uses and the threads it launches, and those can have
-sub-agents of their own. Obradoiro reads its database and never writes to it. What you say about a
-report goes out as a message: straight to a launched thread, and for a sub-agent, to the thread that
-gave it the work.
+sub-agents of their own. Obradoiro reads its database and never writes to it: to open a thread,
+or to stop it, it asks T3 Code. What you say about a report goes out as a message: straight to a launched
+thread, and for a sub-agent, to the thread that gave it the work.
 
 **Claude Code and Codex** come in through hooks. They are added to your own settings
 (`~/.claude/settings.json` and `~/.codex/hooks.json`), next to whatever you have there, and a copy of

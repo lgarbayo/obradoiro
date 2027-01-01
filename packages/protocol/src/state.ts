@@ -24,6 +24,11 @@ export interface Office {
   title: string;
   source: string;
   project?: string;
+  folder?: string;
+  /** Who looks after it, when it is not the connector of its tool. */
+  via?: string;
+  /** You opened it from here, so it stays open even when there is nobody else in it. */
+  isKept?: boolean;
   ceoId: string;
   /** How many people this office has hired so far. */
   hires: number;
@@ -66,6 +71,8 @@ export interface Agent {
   finishedAt: number | null;
   /** The last thing you told the CEO. */
   lastPrompt?: { text: string; at: number };
+  /** What the CEO has answered to that. */
+  lastAnswer?: { text: string; at: number };
 }
 
 export interface Report {
@@ -128,11 +135,20 @@ export function reduce(state: WorkshopState, { at, event }: Omit<Envelope, "seq"
           activity: null,
           plan: unfinished(ceo.plan),
           lastPrompt: { text: event.text, at },
+          lastAnswer: undefined,
           updatedAt: at,
         }),
         event.officeId,
         at,
       );
+    }
+
+    case "ceo.answered": {
+      const ceo = state.agents[state.offices[event.officeId]?.ceoId ?? ""];
+      if (!ceo || ceo.lastAnswer?.text === event.text) return state;
+      // That was about something else.
+      if (at < (ceo.lastPrompt?.at ?? 0)) return state;
+      return putAgent(state, { ...ceo, lastAnswer: { text: event.text, at } });
     }
 
     case "agent.hired":
@@ -273,7 +289,8 @@ function openOffice(state: WorkshopState, at: number, event: Of<"office.opened">
   const known = state.offices[office.id];
   if (known) {
     const boss = state.agents[known.ceoId];
-    const nextOffice = patch(known, { title: office.title, project: office.project });
+    const { title, project, folder, via, isKept } = office;
+    const nextOffice = patch(known, { title, project, folder, via, isKept });
     const nextBoss = boss && patch(boss, { provider: ceo.provider, model: ceo.model });
     if (nextOffice === known && nextBoss === boss) return state;
     const renamed = putOffice(state, nextOffice);

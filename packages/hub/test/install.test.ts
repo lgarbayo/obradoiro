@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { connect, disconnect, hasGuard } from "../src/connectors/install.ts";
+import { connect, disconnect, hasGuard, hooksForOneRun } from "../src/connectors/install.ts";
 import { type Home, openHome } from "../src/home.ts";
 
 let dir: string;
@@ -124,4 +124,13 @@ test("says so when the tool is not there", () => {
   vi.stubEnv("PATH", "");
   expect(() => connect("codex", home, { dir: join(dir, "nowhere") })).toThrow("not installed");
   expect(disconnect("codex", home, { dir: join(dir, "nowhere") }).found).toBe(false);
+});
+
+test("a run of ours brings its own hooks, and touches no settings", () => {
+  const { hooks } = JSON.parse(hooksForOneRun(home));
+  const script = join(home.dir, "hook.mjs");
+  expect(hooks.Stop[0].hooks[0].args).toEqual([script, "claude-code", "run"]);
+  expect(JSON.stringify(hooks.PreToolUse)).toContain("stop");
+  expect(existsSync(script)).toBe(true);
+  expect(existsSync(claudeFile)).toBe(false);
 });

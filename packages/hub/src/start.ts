@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { Guard } from "./connectors/guard.ts";
 import { FrontDesk, hookCall } from "./connectors/hooks.ts";
 import { refreshHook } from "./connectors/install.ts";
+import { Runner } from "./connectors/runner.ts";
 import { announceHub, findHub, type Home, keepSaved, loadState, openHome } from "./home.ts";
 import { Hub, type HubOptions } from "./hub.ts";
 import { addressesOf, isEverywhere, isPublic } from "./network.ts";
@@ -23,6 +24,8 @@ export interface StartOptions extends Pick<HubOptions, "holdMs" | "graceMs"> {
 
 export interface Running {
   hub: Hub;
+  /** Runs agents for the offices that are opened from the page. */
+  runner: Runner;
   /** Address without the token. */
   url: string;
   /** Address that lets a browser in. */
@@ -55,7 +58,9 @@ export async function start({
 
   const hub = new Hub({ saved: loadState(home), ...options });
   hub.closeQuiet(QUIET_MS);
-  const desk = new FrontDesk(hub, { guard: new Guard(home) });
+  const guard = new Guard(home);
+  const desk = new FrontDesk(hub, { guard });
+  const runner = new Runner(hub, home, { guard });
   const routes: Record<string, Route> = {
     "/api/hooks": (body, { signal }) => desk.answer(parse(hookCall, body), signal),
   };
@@ -75,6 +80,7 @@ export async function start({
 
   return {
     hub,
+    runner,
     url,
     link: linkTo(url, home),
     links: isEverywhere(host)
@@ -83,6 +89,7 @@ export async function start({
     isExposed: addresses.some(isPublic),
     close: async () => {
       clearInterval(tidy);
+      await runner.close();
       retire();
       hub.releaseAll();
       save();

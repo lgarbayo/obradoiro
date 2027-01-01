@@ -452,12 +452,46 @@ describe("notes for an agent that has left", () => {
     expect(error).toContain("Add a test");
   });
 
-  test("nobody waits when there is nothing to wait for", async () => {
+  test("nobody waits forever when there is nothing to wait for", async () => {
+    desk = new FrontDesk(hub, { farewellMs: 0, listenMs: 50 });
     const line = claude("Stop", { background_tasks: [] }, { canWait: true });
+    await new Promise((resolve) => setTimeout(resolve, 120));
     expect(await isSettled(line)).toBe(false);
     await hub.review(reportOf("claude:a1")?.id ?? "", { verdict: "approved" });
     expect(await line).toEqual({});
-    expect(await claude("Stop", { background_tasks: [] }, { canWait: true })).toEqual({});
+  });
+
+  test("anything else you say gets to a CEO at rest, and waits for one at work", async () => {
+    const ceoId = `${CLAUDE}:ceo`;
+    await claude("UserPromptSubmit", { prompt: "Get the checkout ready" });
+    await hub.tell(ceoId, "And the emails");
+    const { error } = await claude(
+      "Stop",
+      { background_tasks: [], last_assistant_message: "The checkout is ready." },
+      { canWait: true },
+    );
+    expect(error).toBe("And the emails");
+
+    const line = claude("Stop", { background_tasks: [] }, { canWait: true });
+    expect(await isSettled(line)).toBe(false);
+    await hub.tell(ceoId, "And the menu");
+    expect(await line).toMatchObject({ error: "And the menu", exitCode: 2 });
+    expect(hub.state.agents[ceoId]).toMatchObject({
+      status: "working",
+      lastPrompt: { text: "And the menu" },
+    });
+
+    await claude("Stop", { background_tasks: [], last_assistant_message: "All ready." });
+    expect(hub.state.agents[ceoId]?.lastAnswer?.text).toBe("All ready.");
+    await expect(hub.tell(ceoId, "Thank you")).rejects.toThrow("at rest");
+  });
+
+  test("a CEO is asked to hire when nobody else can", async () => {
+    await claude("UserPromptSubmit", { prompt: "Get the checkout ready" });
+    expect(await hub.hire(CLAUDE, { text: "Count the files", model: "haiku" })).toBeUndefined();
+    const { error = "" } = await claude("Stop", { background_tasks: [] }, { canWait: true });
+    expect(error).toContain("Launch a sub-agent with the model haiku");
+    expect(error).toContain("Count the files");
   });
 
   test("the line is cut when you write to the CEO", async () => {

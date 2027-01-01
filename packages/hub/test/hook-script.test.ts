@@ -100,6 +100,15 @@ test("somebody who has to stop is stopped on their next step, and nobody else", 
   expect(await check({ ...a1, agent_id: undefined })).toBe("");
 });
 
+test("the hooks you have connected keep quiet in what Obradoiro runs itself", async () => {
+  vi.stubEnv("OBRADOIRO_RUN", "1");
+  await step("UserPromptSubmit", { prompt: "How is it going?" });
+  expect(ceo()?.lastPrompt).toBeUndefined();
+  await step("UserPromptSubmit", { prompt: "How is it going?" }, "run");
+  expect(ceo()?.lastPrompt?.text).toBe("How is it going?");
+  vi.unstubAllEnvs();
+});
+
 test("a closed office never gets in the way", async () => {
   const leave = workshop.hub.enter();
   const waiting = finish("Done.");

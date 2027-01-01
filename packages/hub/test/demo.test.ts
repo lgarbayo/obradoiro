@@ -62,3 +62,18 @@ test("whoever is let go does not come back", async () => {
   expect(hub.state.agents[first?.id ?? ""]?.status).toBe("dismissed");
   expect(employees(hub)).toHaveLength(6);
 });
+
+test("you can hire somebody and talk to the CEO, even if they only pretend", async () => {
+  const hub = new Hub();
+  stop = playDemo(hub);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const [officeId = ""] = Object.keys(hub.state.offices);
+  const hired = (await hub.hire(officeId, { text: "Water the plants\nAll of them" })) ?? "";
+  expect(hub.state.agents[hired]).toMatchObject({ name: "Water the plants", status: "working" });
+  const { ceoId = "" } = hub.state.offices[officeId] ?? {};
+  await hub.tell(ceoId, "How is it going?");
+  expect(hub.state.agents[ceoId]?.lastPrompt?.text).toBe("How is it going?");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(hub.state.agents[ceoId]?.lastAnswer?.text).toContain("made up");
+  expect(latestReport(hub.state, hired)?.summary).toContain("> Water the plants\n> All of them");
+});

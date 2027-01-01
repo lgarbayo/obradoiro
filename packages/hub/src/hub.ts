@@ -28,7 +28,9 @@ export interface Saved {
 }
 
 export type Change =
-  { type: "event"; envelope: Envelope } | { type: "settings"; settings: Settings };
+  | { type: "event"; envelope: Envelope }
+  | { type: "settings"; settings: Settings }
+  | { type: "offer"; offer: Offer };
 
 interface Somebody {
   office: Office;
@@ -42,13 +44,61 @@ interface Somebody {
 export interface Controls {
   /** Takes your notes about a report to whoever can do something about them. */
   notes?: (about: Somebody & { report: Report; feedback: string }) => Promise<Delivery>;
-  /** Stops somebody who is working. What they were doing is lost. */
+  /** Stops somebody who is working, before their next step at the latest. */
   stop?: (who: Somebody) => Promise<void>;
-  /** They do not stop until the next time they use a tool. */
-  stopsLater?: boolean;
+  /** Says something to the CEO, or to an employee who is reachable. */
+  tell?: (to: Somebody & { text: string }) => Promise<void>;
+  /** Puts somebody new to work, and gives back their id. Without this, the CEO is asked to do it. */
+  hire?: (job: Job & { office: Office }) => Promise<string>;
+  /** Closes an office for good. */
+  close?: (office: Office) => Promise<void>;
 }
 
-export type Ability = "notes" | "stop" | "stop-later";
+export type Ability = keyof Controls;
+
+/** What can be done from here. */
+export interface Offer {
+  /** In each tool. */
+  abilities: Record<string, Ability[]>;
+  /** The tools that new offices can be opened in. */
+  openers: string[];
+}
+
+/** Something for an agent to do. */
+export interface Job {
+  text: string;
+  /** One of the models that its tool offers. Otherwise, the one it would use on its own. */
+  model?: string;
+}
+
+/** A tool that new offices can be opened in, from here. */
+export interface Opener {
+  /** Gives back the id of the office. */
+  open: (job: Job & { folder: string }) => Promise<string>;
+  /** The folders it knows about. */
+  folders?: () => Folder[];
+  /** It cannot work in any other. */
+  isPicky?: boolean;
+  models?: () => Model[];
+}
+
+export interface Folder {
+  path: string;
+  name: string;
+}
+
+export interface Model {
+  id: string;
+  name: string;
+}
+
+/** The same, for a page that offers it. */
+export interface OpenTool {
+  source: string;
+  folders: Folder[];
+  isPicky: boolean;
+  models: Model[];
+}
 
 export interface HubOptions {
   saved?: Saved;
@@ -88,6 +138,7 @@ export class Hub {
   readonly #graceMs: number;
   readonly #listeners = new Set<(change: Change) => void>();
   readonly #controls = new Map<string, Controls>();
+  readonly #openers = new Map<string, Opener>();
   readonly #holds = new Map<string, (decision: Decision | null) => void>();
   readonly #reviewing = new Set<string>();
   #viewers = 0;
@@ -156,16 +207,118 @@ export class Hub {
     }
   }
 
-  /** Registers what can be done in a tool, by the source of its offices. */
+  /** Registers what can be done in an office, by who looks after it: its tool, if nobody else does. */
   addControls(source: string, controls: Controls): void {
     this.#controls.set(source, controls);
+    this.#announce({ type: "offer", offer: this.offer });
   }
 
-  /** What can be done in each tool. */
-  get abilities(): Record<string, Ability[]> {
-    return Object.fromEntries(
-      [...this.#controls].map(([source, all]) => [source, abilitiesOf(all)]),
-    );
+  get offer(): Offer {
+    const abilities = [...this.#controls].map(([source, all]) => [source, abilitiesOf(all)]);
+    return { abilities: Object.fromEntries(abilities), openers: [...this.#openers.keys()] };
+  }
+
+  #controlsOf({ via, source }: Office): Controls {
+    return this.#controls.get(via ?? source) ?? {};
+  }
+
+  /** Registers a tool that offices can be opened in. */
+  addOpener(source: string, opener: Opener): void {
+    this.#openers.set(source, opener);
+    this.#announce({ type: "offer", offer: this.offer });
+  }
+
+  /** Where new offices can be opened, and with what. */
+  get tools(): OpenTool[] {
+    const worked = Object.values(this.#state.offices)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .flatMap(({ folder, project }) =>
+        folder ? [{ path: folder, name: project ?? folder }] : [],
+      );
+    const known = [...this.#openers.values()].flatMap(({ folders }) => folders?.() ?? []);
+    const everywhere = new Map([...known, ...worked].map((folder) => [folder.path, folder]));
+    return [...this.#openers].map(([source, { folders, isPicky = false, models }]) => ({
+      source,
+      folders: isPicky ? (folders?.() ?? []) : [...everywhere.values()],
+      isPicky,
+      models: models?.() ?? [],
+    }));
+  }
+
+  /** Opens an office, with a first thing for its CEO to do. Gives back its id. */
+  async open(source: string, job: Job & { folder: string }): Promise<string> {
+    const opener = this.#openers.get(source);
+    if (!opener) throw new RefusedError("unknown", "No office can be opened in that tool.");
+    try {
+      return await opener.open(job);
+    } catch (cause) {
+      throw new RefusedError("undelivered", `The office did not open. ${why(cause)}`, { cause });
+    }
+  }
+
+  /**
+   * Gives somebody new something to do, in an office that is already open. Gives back who it is, or
+   * nothing when it was left to the CEO.
+   */
+  async hire(officeId: string, job: Job): Promise<string | undefined> {
+    const office = this.#officeOf(officeId);
+    const { hire } = this.#controlsOf(office);
+    if (!hire) {
+      await this.tell(office.ceoId, hireForMe(job));
+      return undefined;
+    }
+    try {
+      return await hire({ ...job, office });
+    } catch (cause) {
+      throw new RefusedError("undelivered", `Nobody was hired. ${why(cause)}`, { cause });
+    }
+  }
+
+  /** Says something to somebody. */
+  async tell(agentId: string, text: string): Promise<void> {
+    const { agent, office } = this.#find(agentId);
+    try {
+      const { tell } = this.#controlsOf(office);
+      if (!tell || (agent.managerId !== null && !agent.isReachable)) {
+        throw new Error("Nobody can talk to it from here.");
+      }
+      await tell({ office, agent, text });
+    } catch (cause) {
+      throw new RefusedError("undelivered", `${nameOf(agent)} did not get it. ${why(cause)}`, {
+        cause,
+      });
+    }
+    if (agent.managerId === null) {
+      this.publish({ type: "ceo.prompted", officeId: office.id, text });
+    }
+  }
+
+  /** Closes an office that was opened from here. */
+  async close(officeId: string): Promise<void> {
+    const office = this.#officeOf(officeId);
+    try {
+      const { close } = this.#controlsOf(office);
+      if (!close) throw new Error("It closes by itself when its work is over.");
+      await close(office);
+    } catch (cause) {
+      throw new RefusedError("undelivered", `The office did not close. ${why(cause)}`, { cause });
+    }
+    this.publish({ type: "office.closed", officeId });
+  }
+
+  #officeOf(officeId: string): Office {
+    const office = this.#state.offices[officeId];
+    if (!office) throw new RefusedError("unknown", "That office is not open any more.");
+    return office;
+  }
+
+  #find(agentId: string): Somebody {
+    const agent = this.#state.agents[agentId];
+    const office = this.#state.offices[agent?.officeId ?? ""];
+    if (!agent || !office || agent.status === "dismissed") {
+      throw new RefusedError("unknown", "They are not in the office any more.");
+    }
+    return { agent, office };
   }
 
   configure(settings: Partial<Settings>): void {
@@ -242,10 +395,10 @@ export class Hub {
       hold({ verdict: decision.verdict, feedback });
       if (decision.verdict === "changes_requested") delivery = "agent";
     } else if (decision.verdict === "changes_requested") {
-      const controls = this.#controls.get(office.source);
+      const { notes } = this.#controlsOf(office);
       this.#reviewing.add(reportId);
       try {
-        delivery = (await controls?.notes?.({ office, agent, report, feedback })) ?? "none";
+        delivery = (await notes?.({ office, agent, report, feedback })) ?? "none";
       } catch (cause) {
         throw new RefusedError("undelivered", `Your notes were not delivered. ${why(cause)}`, {
           cause,
@@ -263,11 +416,7 @@ export class Hub {
    * stopped first: if they cannot be, they stay. A CEO only drops what it is doing.
    */
   async dismiss(agentId: string): Promise<void> {
-    const agent = this.#state.agents[agentId];
-    const office = this.#state.offices[agent?.officeId ?? ""];
-    if (!agent || !office || agent.status === "dismissed") {
-      throw new RefusedError("unknown", "They are not in the office any more.");
-    }
+    const { agent, office } = this.#find(agentId);
     try {
       await this.#stop(office, agentId);
     } catch (cause) {
@@ -289,7 +438,7 @@ export class Hub {
   async #stop(office: Office, agentId: string): Promise<void> {
     const agent = this.#state.agents[agentId];
     if (agent?.status !== "working" && agent?.status !== "waiting") return;
-    const stop = this.#controls.get(office.source)?.stop;
+    const { stop } = this.#controlsOf(office);
     if (!stop) throw new Error("It can only be stopped where it runs.");
     await stop({ office, agent });
   }
@@ -344,12 +493,14 @@ export class Hub {
   }
 }
 
-function abilitiesOf({ notes, stop, stopsLater }: Controls): Ability[] {
-  const all: Ability[] = [];
-  if (notes) all.push("notes");
-  if (stop) all.push(stopsLater ? "stop-later" : "stop");
-  return all;
-}
+const abilitiesOf = (controls: Controls) =>
+  (Object.keys(controls) as Ability[]).filter((ability) => controls[ability]);
+
+/** For a CEO who can hire, in a tool where nobody else can. */
+const hireForMe = ({ text, model }: Job) =>
+  `Launch a sub-agent${model ? ` with the model ${model}` : ""} for this, and tell it everything it needs to know:
+
+${text}`;
 
 const why = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 

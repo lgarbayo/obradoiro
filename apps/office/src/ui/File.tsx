@@ -1,12 +1,16 @@
+import type { Ability } from "@obradoiro/hub/hub";
 import type { Agent, Office, WorkshopState } from "@obradoiro/protocol";
 import { carrierOf } from "@obradoiro/protocol/state";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { waitingReports } from "../offices.ts";
 import { openFile } from "../view.ts";
+import { useAbilities } from "../workshop.ts";
 import { Hood } from "./Hood.tsx";
-import { LetGo } from "./LetGo.tsx";
+import { type Goodbye, LetGo, WAYS_OUT } from "./LetGo.tsx";
+import { Prose } from "./Prose.tsx";
 import { Reports } from "./Report.tsx";
 import { NextReport, Review, WhoReviews } from "./Review.tsx";
+import { Talk } from "./Talk.tsx";
 import { Diary, Now, Plan } from "./Work.tsx";
 import { count, isBusy, lasted, statusOf, toolOf } from "./words.ts";
 
@@ -22,7 +26,8 @@ export function File({
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const now = useNow();
-  const [leavingId, setLeavingId] = useState<string>();
+  const abilities = useAbilities(office);
+  const [leaving, setLeaving] = useState<{ id: string; goodbye: Goodbye }>();
   const boss = agent.number === 0;
   const reports = useMemo(
     () =>
@@ -35,7 +40,8 @@ export function File({
   const next = waitingReports(state).find(({ officeId }) => officeId === office.id);
   const nextAgent = state.agents[next?.agentId ?? ""];
   const carrier = carrierOf(state, agent);
-  const canLeave = !boss || isBusy(agent);
+  const goodbye = wayOut(agent, abilities);
+  const canHear = abilities.includes("tell") && (boss || agent.isReachable);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening another file moves the focus too.
   useEffect(() => close.current?.focus({ preventScroll: true }), [agent.id]);
@@ -60,15 +66,25 @@ export function File({
           <button ref={close} type="button" className="close" onClick={() => openFile(null)}>
             Close
           </button>
-          {canLeave && (
-            <button type="button" className="link" onClick={() => setLeavingId(agent.id)}>
-              {boss ? "Stop" : "Let go"}
+          {goodbye && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => setLeaving({ id: agent.id, goodbye })}
+            >
+              {WAYS_OUT[goodbye]}
             </button>
           )}
         </div>
       </div>
-      {leavingId === agent.id && canLeave && (
-        <LetGo agent={agent} office={office} onDone={() => setLeavingId(undefined)} />
+      {/* If it stops by itself while you think about it, that question is over. */}
+      {goodbye && leaving?.id === agent.id && leaving.goodbye === goodbye && (
+        <LetGo
+          agent={agent}
+          office={office}
+          goodbye={goodbye}
+          onDone={() => setLeaving(undefined)}
+        />
       )}
 
       <div className="sheet">
@@ -97,6 +113,12 @@ export function File({
             <p className="words">{agent.lastPrompt.text}</p>
           </section>
         )}
+        {agent.lastAnswer && (
+          <section>
+            <h3>Its answer</h3>
+            <Prose>{agent.lastAnswer.text}</Prose>
+          </section>
+        )}
         {boss && <WhoReviews />}
         {agent.brief && (
           <section>
@@ -109,11 +131,20 @@ export function File({
 
       {latest?.status === "pending" ? (
         <Review key={latest.id} report={latest} office={office} carrier={carrier} now={now} />
+      ) : canHear && (boss || !nextAgent) ? (
+        <Talk key={agent.id} agent={agent} />
       ) : (
         <NextReport next={nextAgent && { agentId: nextAgent.id, name: nextAgent.name }} />
       )}
     </aside>
   );
+}
+
+/** The CEO only goes with its office, and only when it has nothing to do. */
+function wayOut(agent: Agent, abilities: Ability[]): Goodbye | undefined {
+  if (agent.number > 0) return "leave";
+  if (isBusy(agent)) return "stop";
+  return abilities.includes("close") ? "close" : undefined;
 }
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {

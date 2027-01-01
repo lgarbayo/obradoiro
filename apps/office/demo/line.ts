@@ -7,8 +7,8 @@ export function inThisPage(): Line {
   const hub = new Hub();
 
   const show = () => {
-    const { seq, state, settings, abilities } = hub;
-    useWorkshop.setState({ link: "open", seq, state, settings, abilities });
+    const { seq, state, settings, offer } = hub;
+    useWorkshop.setState({ link: "open", seq, state, settings, ...offer });
   };
   const follow = () => {
     let leave: (() => void) | undefined;
@@ -34,5 +34,10 @@ export function inThisPage(): Line {
     review: (reportId, verdict, feedback) => hub.review(reportId, { verdict, feedback }),
     configure: async (change) => hub.configure(change),
     dismiss: (agentId) => hub.dismiss(agentId),
+    tell: (agentId, text) => hub.tell(agentId, text),
+    tools: async () => hub.tools,
+    open: (source, job) => hub.open(source, job),
+    hire: (officeId, job) => hub.hire(officeId, job),
+    close: (officeId) => hub.close(officeId),
   };
 }
